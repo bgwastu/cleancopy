@@ -59,7 +59,7 @@ class CleanUiTest {
     @Test fun clipboardButtonShowsTheCleanedLinkWithoutRecreation() {
         withClipboard(ClipData.newPlainText("test link", "https://example.com/article?utm_source=mail")) {
             compose.onNodeWithText("Clean clipboard").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Links cleaned").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Links cleaned").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
             compose.onNodeWithText("https://example.com/article").assertIsDisplayed()
         }
     }
@@ -91,7 +91,7 @@ class CleanUiTest {
                         .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
                 }
                 compose.onNodeWithText("Current clipboard").assertIsEnabled().performClick()
-                compose.waitUntil(15_000) { compose.onAllNodesWithText("Clean copies ready").fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(15_000) { compose.onAllNodesWithText("Clean copies ready").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
                 compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
                     .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(112.dp)
                 if (!ClipboardHelper.canCopyMedia) {
@@ -181,7 +181,7 @@ class CleanUiTest {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 })
             }
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("Clean copies ready").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Clean copies ready").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
             compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
             compose.onNodeWithContentDescription("Close result").performClick()
         } finally { file.delete() }
@@ -191,7 +191,7 @@ class CleanUiTest {
         withClipboard(ClipData.newPlainText("empty clipboard", "")) {
             compose.onNodeWithText("Clean clipboard").performClick()
             compose.waitUntil(10_000) {
-                compose.onAllNodesWithText("No readable clipboard item").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("No readable clipboard item").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
             }
             compose.onNodeWithText("Choose files").assertIsDisplayed()
             val cancel = compose.onNodeWithText("Cancel").assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -203,7 +203,7 @@ class CleanUiTest {
                 clipboard.setPrimaryClip(ClipData.newPlainText("new link", "https://example.com/retry?utm_source=mail"))
             }
             compose.onNodeWithText("Try again").performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithText("Links cleaned").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Links cleaned").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
             compose.onNodeWithText("https://example.com/retry").assertIsDisplayed()
         }
     }
@@ -269,7 +269,7 @@ class CleanUiTest {
             }
         }
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("Share").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Share").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Save").performScrollTo().assertIsDisplayed()
