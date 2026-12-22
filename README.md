@@ -58,10 +58,8 @@ Quick Settings belongs to the active Android user. You can also launch CleanCopy
 ## Build
 
 ```text
-./gradlew lintDebug testDebugUnitTest assembleDebug
+./gradlew lintDebug assembleDebug
 ```
-
-CI runs device tests on Android 8 and Android 16. To run the profile checks locally, build with `./gradlew assembleDebug assembleDebugAndroidTest` and run `python3 scripts/android-profile-tests.py --serial emulator-5554` on a disposable Android 16 emulator.
 
 Publish from a `vMAJOR.MINOR.PATCH` tag on `main`. CI checks that the APK's version name matches the tag and uses that version in the published filename.
 
