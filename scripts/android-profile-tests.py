@@ -73,8 +73,9 @@ class Emulator:
 
     def expect_log(self, old, tag, message):
         def new_line():
-            lines = self.log_lines(tag, message)
-            return lines[-1] if lines and lines != old else None
+            # Old entries can rotate out of the buffer, so only a line not seen before counts.
+            lines = [line for line in self.log_lines(tag, message) if line not in old]
+            return lines[-1] if lines else None
         return self.wait(new_line, f"new {tag} event")
 
     def clipboard(self, user):
@@ -269,7 +270,10 @@ def main():
             emulator.shell("am", "switch-user", 0)
             emulator.wait(lambda: emulator.shell("am", "get-current-user").strip() == "0", "return to Personal")
             for user in reversed(emulator.profiles):
-                emulator.shell("pm", "remove-user", "--wait", user, timeout=55)
+                try:
+                    emulator.shell("pm", "remove-user", "--wait", user, timeout=55)
+                except subprocess.SubprocessError as error:
+                    print(f"Could not remove user {user}: {error}", flush=True)
 
 
 if __name__ == "__main__":

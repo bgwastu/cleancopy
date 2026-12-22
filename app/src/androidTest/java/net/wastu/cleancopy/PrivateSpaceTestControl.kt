@@ -15,9 +15,7 @@ class PrivateSpaceTestControl {
         if (Build.VERSION.SDK_INT < 35) return
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val manager = instrumentation.targetContext.getSystemService(UserManager::class.java)
-        instrumentation.uiAutomation.adoptShellPermissionIdentity(
-            "android.permission.MANAGE_USERS", "android.permission.INTERACT_ACROSS_USERS_FULL"
-        )
+        instrumentation.uiAutomation.adoptShellPermissionIdentity()
         try {
             val profile = checkNotNull(manager.getUserForSerialNumber(serial))
             assertTrue(manager.requestQuietModeEnabled(args.getString("quiet") == "true", profile))
