@@ -94,6 +94,10 @@ class CleanUiTest {
                 compose.waitUntil(15_000) { compose.onAllNodesWithText("Clean copies ready").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
                     .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(112.dp)
+                if (!ClipboardHelper.canCopyMedia) {
+                    compose.onNodeWithText("Copy").assertDoesNotExist()
+                    return@withClipboard
+                }
                 compose.onNodeWithText("Copy").performScrollTo().assertIsDisplayed()
                     .assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(112.dp).performClick()
                 val clipboard = context.getSystemService(ClipboardManager::class.java)

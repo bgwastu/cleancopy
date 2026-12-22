@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,9 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 object ClipboardHelper {
+
+    /** Android 8 issues clipboard URI grants as the system and then refuses them, so pasting always fails. */
+    val canCopyMedia = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
 
     /** Publishes readable media URIs. The receiving app decides which MIME types it can paste. */
     suspend fun copyMedia(

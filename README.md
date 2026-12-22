@@ -47,7 +47,7 @@ Download the latest APK from [GitHub Releases](https://github.com/bgwastu/cleanc
 
 Enable link cleaning in Settings. Short links from Google Maps, share.google, Shopee, Tokopedia, TikTok, Instagram, X (t.co), and YouTube are expanded through a connection. Turn off **Expand short links** to keep them as-is.
 
-Use **Share** to send a video as a file. **Copy** works with receiving apps that support pasting video. Use **Video options** → **Make H.264 copy** if a receiving app cannot play the original format.
+Use **Share** to send a video as a file. **Copy** works with receiving apps that support pasting video. Android 8 can't let another app paste a copied file, so CleanCopy shows **Copy** for media on Android 9 and later only. Use **Video options** → **Make H.264 copy** if a receiving app cannot play the original format.
 
 ### Android profiles
 

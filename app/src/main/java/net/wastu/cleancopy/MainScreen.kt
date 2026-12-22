@@ -347,7 +347,7 @@ private fun HistoryDetailPage(
         )
         if (access == HistoryAccess.Ready) {
             ResultActions {
-                ResultAction(Icons.Outlined.ContentCopy, "Copy", onCopy, enabled = !transferPending)
+                if (ClipboardHelper.canCopyMedia) ResultAction(Icons.Outlined.ContentCopy, "Copy", onCopy, enabled = !transferPending)
                 ResultAction(Icons.Outlined.Share, "Share", onShare, enabled = !transferPending)
             }
             if (transferPending) MediaProgress(null)
