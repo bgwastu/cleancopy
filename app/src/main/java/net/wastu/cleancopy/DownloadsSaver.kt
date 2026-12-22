@@ -8,9 +8,9 @@ import android.os.Environment
 import android.provider.MediaStore
 
 object DownloadsSaver {
-    /** Call from a worker dispatcher. Sharing remains available on Android 8–9. */
-    fun saveToDownloads(context: Context, sourceUri: Uri, displayName: String, mimeType: String): Result<Uri> = runCatching {
-        if (Build.VERSION.SDK_INT < 29) error("Use Share to save media on Android 8–9")
+    /** Call from a worker dispatcher. Earlier Android versions use the system document picker. */
+    suspend fun saveToDownloads(context: Context, sourceUri: Uri, displayName: String, mimeType: String): Result<Uri> = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) error("Use the file picker on this Android version")
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
@@ -21,11 +21,7 @@ object DownloadsSaver {
         val destination = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
             ?: error("Could not create a download")
         try {
-            val copied = resolver.openInputStream(sourceUri)?.use { input ->
-                resolver.openOutputStream(destination)?.use { output -> input.copyTo(output) }
-                    ?: error("Could not write the download")
-            } ?: error("The cleaned file is no longer available")
-            check(copied > 0) { "The cleaned file was empty" }
+            writeDocument(context, sourceUri, destination)
             val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             check(resolver.update(destination, published, null, null) > 0) { "Could not finish saving the download" }
             destination
@@ -33,5 +29,14 @@ object DownloadsSaver {
             runCatching { resolver.delete(destination, null, null) }
             throw failure
         }
+    }
+
+    suspend fun writeDocument(context: Context, source: Uri, destination: Uri) {
+        val resolver = context.contentResolver
+        val copied = resolver.openInputStream(source)?.use { input ->
+            resolver.openOutputStream(destination, "wt")?.use { output -> input.copyMediaTo(output) }
+                ?: error("Couldn’t open the destination")
+        } ?: error("The cleaned file is unavailable")
+        check(copied > 0) { "The cleaned file is empty" }
     }
 }

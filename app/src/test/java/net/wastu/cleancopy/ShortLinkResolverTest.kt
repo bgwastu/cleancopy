@@ -346,6 +346,32 @@ class ShortLinkResolverTest {
         assertNotNull(batch.links.single().expandedFrom)
     }
 
+    @Test
+    fun sharesOneDeadlineAcrossRedirectsAndLinksAndRetainsLocalCleanup() {
+        var elapsed = 0L
+        val timeouts = mutableListOf<Int>()
+        NetworkRedirectResolver.http = object : ShortLinkHttp {
+            override fun get(url: String, userAgent: String, timeoutMs: Int, maxBytes: Int): ShortLinkResponse {
+                timeouts += timeoutMs
+                elapsed += 400_000_000
+                val destination = if (timeouts.size == 1) "https://bit.ly/next" else "https://t.co/last"
+                return response(302, location = destination)
+            }
+        }
+        val batch = LinkSanitizer.cleanText(
+            "https://t.co/a?utm_source=mail https://t.co/b?utm_source=chat https://example.com/?utm_source=msg",
+            providers,
+            removeReferrals = true,
+            deadline = LinkDeadline(700) { elapsed },
+            resolver = NetworkRedirectResolver::resolve
+        )
+        assertEquals(listOf(700, 300), timeouts)
+        assertEquals("https://t.co/a https://t.co/b https://example.com/", batch.text)
+        assertEquals("Short-link expansion timed out", batch.links[0].error)
+        assertEquals("Short-link expansion timed out", batch.links[1].error)
+        assertNull(batch.links[2].error)
+    }
+
     private class FakeHttp(private val handler: (String) -> ShortLinkResponse) : ShortLinkHttp {
         val requests = mutableListOf<Pair<String, String>>()
 

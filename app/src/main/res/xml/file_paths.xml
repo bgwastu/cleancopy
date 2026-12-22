@@ -6,4 +6,6 @@
     <cache-path name="clipboard_auto" path="clipboard-auto/" />
     <cache-path name="clipboard_inputs" path="clipboard-inputs/" />
     <cache-path name="shared" path="shared/" />
+    <cache-path name="media_sessions" path="media-sessions/" />
+    <files-path name="exports" path="exports/" />
 </paths>

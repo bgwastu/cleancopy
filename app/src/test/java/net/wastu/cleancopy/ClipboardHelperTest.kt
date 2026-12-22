@@ -1,7 +1,7 @@
 package net.wastu.cleancopy
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ClipboardHelperTest {
@@ -21,20 +21,15 @@ class ClipboardHelperTest {
     }
 
     @Test
-    fun buildMimeTypesList_includesSpecificWildcardAndUriListForImages() {
-        val types = ClipboardHelper.buildMimeTypesList("image/jpeg")
-        assertEquals(listOf("image/jpeg", "image/*", "text/uri-list"), types)
+    fun specificMediaMimeTypeAcceptsConcreteImageAndVideoTypes() {
+        assertEquals("image/jpeg", ClipboardHelper.specificMediaMimeType("image/jpeg"))
+        assertEquals("video/mp4", ClipboardHelper.specificMediaMimeType("Video/MP4"))
     }
 
     @Test
-    fun buildMimeTypesList_includesSpecificWildcardAndUriListForVideos() {
-        val types = ClipboardHelper.buildMimeTypesList("video/mp4")
-        assertEquals(listOf("video/mp4", "video/*", "text/uri-list"), types)
-    }
-
-    @Test
-    fun buildMimeTypesList_handlesGenericTypes() {
-        val types = ClipboardHelper.buildMimeTypesList("application/octet-stream")
-        assertEquals(listOf("application/octet-stream", "text/uri-list"), types)
+    fun genericMimeTypesAllowTheMediaTypeToBeInferredFromAnotherSource() {
+        assertNull(ClipboardHelper.specificMediaMimeType("application/octet-stream"))
+        assertNull(ClipboardHelper.specificMediaMimeType("video/*"))
+        assertNull(ClipboardHelper.specificMediaMimeType("*/*"))
     }
 }

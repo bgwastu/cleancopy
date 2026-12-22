@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaExtractor
+import android.media.MediaCodecList
 import android.media.MediaMetadataRetriever
 import android.media.MediaFormat
 import android.net.Uri
@@ -19,11 +20,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class MediaPipelineTest {
@@ -86,8 +89,8 @@ class MediaPipelineTest {
         } finally { FilenameRewriteStore.setEnabled(context, enabled); directory.deleteRecursively() }
     }
 
-    private fun video(directory: File) = File(directory, "rotated.mp4").also { file ->
-        instrumentation.context.assets.open("rotated-with-audio.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+    private fun video(directory: File, asset: String = "rotated-with-audio.mp4") = File(directory, asset).also { file ->
+        instrumentation.context.assets.open(asset).use { input -> file.outputStream().use { input.copyTo(it) } }
     }
     private fun videoInfo(file: File): Triple<Int, Long, Int> {
         val retriever = MediaMetadataRetriever()
@@ -96,7 +99,7 @@ class MediaPipelineTest {
             retriever.setDataSource(file.absolutePath)
             extractor.setDataSource(file.absolutePath)
             val audio = (0 until extractor.trackCount).count { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
-            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)!!.toInt()
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
             assertNotNull(retriever.getFrameAtTime(500_000)?.also { it.recycle() })
             return Triple(rotation, duration, audio)
@@ -129,6 +132,104 @@ class MediaPipelineTest {
             assertTrue(cleaned.second >= 1800)
             assertTrue(ClipboardMetadataReader.inspect(context, uri(output.file)).fields.isEmpty())
         } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun convertsHevcToAvcWithAacAtTheSourceResolution() = runBlocking {
+        assumeTrue(MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+            !codec.isEncoder && "video/hevc" in codec.supportedTypes
+        })
+        val directory = directory()
+        try {
+            val source = video(directory, "hevc-with-audio.mp4")
+            val input = track(source, "video/")
+            assertEquals("video/hevc", input.getString(MediaFormat.KEY_MIME))
+            val output = VideoCompressor.sanitize(context, uri(source), File(directory, "compatible.mp4"), {}, compress = false)
+            val video = track(output.file, "video/")
+            assertEquals("video/avc", video.getString(MediaFormat.KEY_MIME))
+            assertEquals("audio/mp4a-latm", track(output.file, "audio/").getString(MediaFormat.KEY_MIME))
+            assertEquals(input.getInteger(MediaFormat.KEY_WIDTH), video.getInteger(MediaFormat.KEY_WIDTH))
+            assertEquals(input.getInteger(MediaFormat.KEY_HEIGHT), video.getInteger(MediaFormat.KEY_HEIGHT))
+            assertPlayableAndClean(source, output.file)
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun cleansWebmAndMovWithAudio() = runBlocking {
+        val directory = directory()
+        try {
+            for (asset in listOf("vp8-with-audio.webm", "rotated-with-audio.mov")) {
+                val source = video(directory, asset)
+                val output = MediaSanitizer.sanitize(context, uri(source), directory, asset.hashCode(), compressVideo = false) {}
+                assertEquals("video/mp4", output.mimeType)
+                assertPlayableAndClean(source, output.file)
+                if (asset.endsWith(".mov")) assertEquals(videoInfo(source).first, videoInfo(output.file).first)
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
+    private fun assertPlayableAndClean(source: File, output: File) {
+        val input = videoInfo(source)
+        val cleaned = videoInfo(output)
+        assertEquals(input.third, cleaned.third)
+        assertTrue(output.name, kotlin.math.abs(input.second - cleaned.second) <= 250)
+        assertTrue(ClipboardMetadataReader.inspect(context, uri(output)).fields.isEmpty())
+    }
+
+    private fun track(file: File, family: String): MediaFormat {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            (0 until extractor.trackCount).map(extractor::getTrackFormat)
+                .first { it.getString(MediaFormat.KEY_MIME)?.startsWith(family) == true }
+        } finally { extractor.release() }
+    }
+
+    @Test fun privateExportSurvivesCacheRemovalAndExpires() = runBlocking {
+        val temporary = directory()
+        val source = sourceImage(temporary, "jpg")
+        val expected = source.readBytes()
+        val export = MediaExports.prepare(context, uri(source), source.name)
+        val folder = File(context.filesDir, "exports/${export.uri.pathSegments[1]}")
+        try {
+            assertTrue(MediaExports.owns(context, export.uri))
+            temporary.deleteRecursively()
+            assertArrayEquals(expected, context.contentResolver.openInputStream(export.uri)!!.use { it.readBytes() })
+            val renewed = MediaExports.prepare(context, export.uri, source.name)
+            assertEquals(export.uri, renewed.uri)
+            assertFalse(renewed.created)
+            assertTrue(folder.setLastModified(System.currentTimeMillis() - MediaExports.RETENTION_MILLIS - 1_000))
+            assertFalse(ClipboardHelper.isReadable(context, export.uri))
+            MediaExports.prune(context)
+            assertFalse(folder.exists())
+        } finally { MediaExports.discard(context, export) }
+    }
+
+    @Test fun stagedInputAndCleanedResultCanBeRecoveredWithoutTheSource() = runBlocking {
+        val temporary = directory()
+        val source = sourceImage(temporary, "jpg")
+        val id = UUID.randomUUID().toString()
+        val session = MediaSession(context, id)
+        try {
+            val staged = session.stage(0, uri(source), source.name, null) { _, _ -> }
+            source.delete()
+            val restored = MediaSession(context, id)
+            assertEquals(staged, restored.loadImport(0))
+            val local = uri(staged.file)
+            val before = ClipboardMetadataReader.inspect(context, local)
+            val output = MediaSanitizer.sanitize(context, local, restored.directory, 0) {}
+            val prepared = restored.recordResult(0, output, before)
+            assertNull(restored.loadImport(0))
+            assertEquals(prepared, MediaSession(context, id).loadResult(0))
+            val document = File(temporary, "saved.jpg")
+            DownloadsSaver.writeDocument(context, prepared.uri, uri(document))
+            assertArrayEquals(output.file.readBytes(), document.readBytes())
+            val request = createMediaDocument(prepared)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.action)
+            assertEquals("image/jpeg", request.type)
+            assertEquals(prepared.displayName, request.getStringExtra(Intent.EXTRA_TITLE))
+        } finally {
+            session.directory.deleteRecursively()
+            temporary.deleteRecursively()
+        }
     }
 
     @Test fun corruptInputHasAnInspectionWarningAndFailsCleaning() {
@@ -167,13 +268,11 @@ class MediaPipelineTest {
         } finally { context.unregisterReceiver(receiver); directory.deleteRecursively() }
     }
 
-    @Test fun missingFilesCannotReportClipboardSuccess() {
+    @Test fun missingFilesCannotReportClipboardSuccess() = runBlocking {
         val directory = directory()
         try {
             val missing = uri(File(directory, "missing.mp4"))
-            var copied = true
-            instrumentation.runOnMainSync { copied = ClipboardHelper.copyMedia(context, listOf(missing)) }
-            assertFalse(copied)
+            assertFalse(ClipboardHelper.copyMedia(context, listOf(missing)))
         } finally { directory.deleteRecursively() }
     }
 
@@ -186,8 +285,8 @@ class MediaPipelineTest {
         assertEquals(protected, LinkSanitizer.cleanUrl(protected, providers, true).cleaned)
     }
 
-    @Test fun savesAReadableMediaStoreDownload() {
-        if (Build.VERSION.SDK_INT < 29) return
+    @Test fun savesAReadableMediaStoreDownload() = runBlocking {
+        if (Build.VERSION.SDK_INT < 29) return@runBlocking
         val directory = directory()
         var saved: Uri? = null
         try {

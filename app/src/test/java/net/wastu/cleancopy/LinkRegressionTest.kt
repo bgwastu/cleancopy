@@ -46,8 +46,8 @@ class LinkRegressionTest {
     }
 
     @Test fun reportsNetworkFailuresAndPreservesLocalCleanup() {
-        val result = LinkSanitizer.cleanText("https://example.com/?utm_source=mail", emptyList(), true) {
-            LinkCleanResult(it, it, emptyList(), emptyList(), "Offline")
+        val result = LinkSanitizer.cleanText("https://example.com/?utm_source=mail", emptyList(), true) { link, _ ->
+            LinkCleanResult(link, link, emptyList(), emptyList(), "Offline")
         }.links.single()
         assertEquals("https://example.com/", result.cleaned)
         assertEquals(listOf("utm_source"), result.removedParameters)

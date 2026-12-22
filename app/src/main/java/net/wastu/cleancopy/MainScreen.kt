@@ -3,7 +3,11 @@ package net.wastu.cleancopy
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.Role
@@ -20,18 +24,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -51,34 +55,39 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
 
+enum class HistoryAccess { Checking, Ready, Expired, Unavailable }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CleanCopyApp(
     selectedTab: Int,
     history: List<ClipboardHistoryEntry>,
-    clipboardUrl: String?,
     historyEnabled: Boolean,
     rewriteFilename: Boolean,
     compressVideo: Boolean,
     selectedHistory: ClipboardHistoryEntry?,
+    historyAccess: HistoryAccess,
+    historyActionPending: Boolean,
     linkCleaningEnabled: Boolean,
     expandShortLinks: Boolean,
     quickSettingsPromptDismissed: Boolean,
     onTabSelected: (Int) -> Unit,
     onCleanCurrentClipboard: () -> Unit,
-    onChooseSourceToClean: () -> Unit,
+    onChooseMedia: () -> Unit,
+    onEnterLink: () -> Unit,
     onHistorySelected: (ClipboardHistoryEntry) -> Unit,
     onHistoryBack: () -> Unit,
     onOpenHistoryMedia: (ClipboardHistoryEntry) -> Unit,
@@ -100,7 +109,7 @@ fun CleanCopyApp(
                 title = {
                     when {
                         selectedTab == 1 -> Text("Settings")
-                        selectedHistory != null -> Text("History detail")
+                        selectedHistory != null -> Text("History")
                         else -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 painterResource(R.drawable.ic_clean_copy_mark),
@@ -128,144 +137,125 @@ fun CleanCopyApp(
                             Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                         }
                     }
-                    if (selectedTab == 0 && selectedHistory != null) {
-                        IconButton(onClick = { onShareHistoryMedia(selectedHistory) }) {
-                            Icon(Icons.Outlined.Share, contentDescription = "Share result")
-                        }
-                        IconButton(onClick = { onCopyHistoryMedia(selectedHistory) }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy media")
-                        }
-                        IconButton(onClick = { onOpenHistoryMedia(selectedHistory) }) {
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open media")
+                    if (selectedTab == 0 && selectedHistory != null && historyAccess == HistoryAccess.Ready) {
+                        IconButton(onClick = { onOpenHistoryMedia(selectedHistory) }, enabled = !historyActionPending) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open result")
                         }
                     }
                 }
             )
         }
     ) { padding ->
-        if (selectedTab == 0) {
-            if (selectedHistory == null) {
-                ClipboardPage(
-                    modifier = Modifier.padding(padding),
-                    history = history,
-                    clipboardUrl = clipboardUrl,
-                    quickSettingsPromptDismissed = quickSettingsPromptDismissed,
-                    onCleanCurrentClipboard = onCleanCurrentClipboard,
-                    onChooseSourceToClean = onChooseSourceToClean,
-                    onAddQuickSettingsTile = onAddQuickSettingsTile,
-                    onDismissQuickSettingsPrompt = onDismissQuickSettingsPrompt,
-                    onHistorySelected = onHistorySelected
-                )
+        Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val page = Modifier.widthIn(max = 640.dp)
+            if (selectedTab == 0) {
+                if (selectedHistory == null) {
+                    ClipboardPage(
+                        modifier = page,
+                        history = history,
+                        quickSettingsPromptDismissed = quickSettingsPromptDismissed,
+                        onCleanCurrentClipboard = onCleanCurrentClipboard,
+                        onChooseMedia = onChooseMedia,
+                        onEnterLink = onEnterLink,
+                        onAddQuickSettingsTile = onAddQuickSettingsTile,
+                        onDismissQuickSettingsPrompt = onDismissQuickSettingsPrompt,
+                        onHistorySelected = onHistorySelected
+                    )
+                } else {
+                    HistoryDetailPage(
+                        modifier = page,
+                        entry = selectedHistory,
+                        access = historyAccess,
+                        transferPending = historyActionPending,
+                        onCopy = { onCopyHistoryMedia(selectedHistory) },
+                        onShare = { onShareHistoryMedia(selectedHistory) },
+                        onChooseMedia = onChooseMedia
+                    )
+                }
             } else {
-                HistoryDetailPage(
-                    modifier = Modifier.padding(padding),
-                    entry = selectedHistory
+                SettingsPage(
+                    modifier = page,
+                    rewriteFilename = rewriteFilename,
+                    compressVideo = compressVideo,
+                    historyEnabled = historyEnabled,
+                    linkCleaningEnabled = linkCleaningEnabled,
+                    expandShortLinks = expandShortLinks,
+                    onRewriteFilenameChanged = onRewriteFilenameChanged,
+                    onCompressVideoChanged = onCompressVideoChanged,
+                    onHistoryEnabledChanged = onHistoryEnabledChanged,
+                    onLinkCleaningEnabledChanged = onLinkCleaningEnabledChanged,
+                    onExpandShortLinksChanged = onExpandShortLinksChanged
                 )
             }
-        } else {
-            SettingsPage(
-                modifier = Modifier.padding(padding),
-                rewriteFilename = rewriteFilename,
-                compressVideo = compressVideo,
-                historyEnabled = historyEnabled,
-                linkCleaningEnabled = linkCleaningEnabled,
-                expandShortLinks = expandShortLinks,
-                onRewriteFilenameChanged = onRewriteFilenameChanged,
-                onCompressVideoChanged = onCompressVideoChanged,
-                onHistoryEnabledChanged = onHistoryEnabledChanged,
-                onLinkCleaningEnabledChanged = onLinkCleaningEnabledChanged,
-                onExpandShortLinksChanged = onExpandShortLinksChanged
-            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClipboardPage(
     modifier: Modifier,
     history: List<ClipboardHistoryEntry>,
-    clipboardUrl: String?,
     quickSettingsPromptDismissed: Boolean,
     onCleanCurrentClipboard: () -> Unit,
-    onChooseSourceToClean: () -> Unit,
+    onChooseMedia: () -> Unit,
+    onEnterLink: () -> Unit,
     onAddQuickSettingsTile: () -> Unit,
     onDismissQuickSettingsPrompt: () -> Unit,
     onHistorySelected: (ClipboardHistoryEntry) -> Unit
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Text("Clean before you share", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(8.dp))
-            Text("Remove hidden metadata from photos and videos, or tracking from links.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (!quickSettingsPromptDismissed) {
-            item {
-                QuickSettingsPrompt(
-                    onAdd = onAddQuickSettingsTile,
-                    onDismiss = onDismissQuickSettingsPrompt
-                )
-            }
-        }
-
-        // Quick Action Buttons
-        item {
+            val actionShape = MaterialTheme.shapes.large
+            val actionPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Button(
                     onClick = onCleanCurrentClipboard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = actionShape
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(painterResource(R.drawable.ic_clean_copy_mark), contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(horizontalAlignment = Alignment.Start) {
-                            Text("Clean current clipboard", style = MaterialTheme.typography.labelLarge)
-                            if (clipboardUrl != null) {
-                                val displayUrl = if (clipboardUrl.length > 40) clipboardUrl.take(37) + "…" else clipboardUrl
-                                Text(
-                                    displayUrl,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f)
-                                )
-                            }
+                    Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Clean clipboard")
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val columns = if (maxWidth >= 260.dp * LocalDensity.current.fontScale) 2 else 1
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp), maxItemsInEachRow = columns) {
+                        FilledTonalButton(
+                            onClick = onChooseMedia,
+                            modifier = Modifier.weight(1.4f).heightIn(min = 48.dp),
+                            shape = actionShape,
+                            contentPadding = actionPadding
+                        ) {
+                            Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Photos & videos")
+                        }
+                        FilledTonalButton(
+                            onClick = onEnterLink,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            shape = actionShape,
+                            contentPadding = actionPadding
+                        ) {
+                            Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Enter link")
                         }
                     }
                 }
-
-                FilledTonalButton(
-                    onClick = onChooseSourceToClean,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Start,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Choose a photo, video, or link", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
             }
+        }
+
+        if (!quickSettingsPromptDismissed) {
+            item { QuickSettingsPrompt(onAdd = onAddQuickSettingsTile, onDismiss = onDismissQuickSettingsPrompt) }
         }
 
         if (history.isNotEmpty()) {
@@ -290,41 +280,17 @@ private fun QuickSettingsPrompt(
 ) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp)
+        shape = MaterialTheme.shapes.large
     ) {
         Row(
-            modifier = Modifier.padding(start = 14.dp, top = 12.dp, end = 6.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.size(42.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_clean_copy_mark),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Quick access",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Add CleanCopy to Quick Settings.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
-            }
-            TextButton(onClick = onAdd) {
+            Icon(painterResource(R.drawable.ic_clean_copy_mark), contentDescription = null,
+                modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text("Quick Settings tile", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = onAdd, modifier = Modifier.semantics { contentDescription = "Add Quick Settings tile" }) {
                 Text("Add")
             }
             IconButton(
@@ -344,52 +310,71 @@ private fun QuickSettingsPrompt(
 @Composable
 private fun HistoryDetailPage(
     modifier: Modifier,
-    entry: ClipboardHistoryEntry
+    entry: ClipboardHistoryEntry,
+    access: HistoryAccess,
+    transferPending: Boolean,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onChooseMedia: () -> Unit
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (entry.kind != MediaKind.LINK) MediaPreview(entry)
+        if (entry.kind != MediaKind.LINK) {
+            when (access) {
+                HistoryAccess.Checking -> MediaProgress(null)
+                HistoryAccess.Ready -> MediaPreview(entry)
+                HistoryAccess.Expired, HistoryAccess.Unavailable -> {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(if (access == HistoryAccess.Expired) "Export expired" else "File unavailable",
+                                style = MaterialTheme.typography.titleMedium)
+                            FilledTonalButton(onClick = onChooseMedia) { Text("Choose files") }
+                        }
+                    }
+                }
+            }
+        }
         Text(entry.sourceName, style = MaterialTheme.typography.titleLarge)
         Text(
-            "Cleaned ${formatTime(entry.capturedAt)}",
+            formatTime(entry.capturedAt),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        MetadataBlock(
-            if (entry.kind == MediaKind.LINK) "Original links" else "Old metadata",
-            entry.before,
-            if (entry.kind == MediaKind.LINK) "No links were recorded" else "No metadata was recorded"
-        )
+        if (access == HistoryAccess.Ready) {
+            ResultActions {
+                ResultAction(Icons.Outlined.ContentCopy, "Copy", onCopy, enabled = !transferPending)
+                ResultAction(Icons.Outlined.Share, "Share", onShare, enabled = !transferPending)
+            }
+            if (transferPending) MediaProgress(null)
+        }
         if (entry.kind == MediaKind.LINK) {
-            MetadataBlock("Cleaned links", entry.after, "No links were cleaned")
+            if (entry.after.isNotEmpty()) MetadataBlock("Cleaned links", entry.after)
+            if (entry.before.isNotEmpty()) MetadataBlock("Original links", entry.before)
         } else {
-            MetadataBlock(
-                "Location",
-                entry.before.filter { it.label == "GPS latitude" || it.label == "GPS longitude" || it.label == "Location" },
-                "No location metadata"
-            )
+            if (entry.after.isNotEmpty()) MetadataBlock("Remaining metadata", entry.after)
+            if (entry.before.isNotEmpty()) MetadataBlock("Original metadata", entry.before)
+            else Text("No original metadata recorded", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
 private fun MediaPreview(entry: ClipboardHistoryEntry) {
-    Surface(modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp),
+    Surface(modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
-        CleanMediaPreview(Uri.parse(entry.clipboardUri), entry.kind, entry.sourceName, Modifier.fillMaxWidth().height(280.dp))
+        CleanMediaPreview(Uri.parse(entry.clipboardUri), entry.kind, entry.sourceName, Modifier.fillMaxWidth().height(220.dp))
     }
 }
 
 @Composable
 private fun MetadataBlock(
     title: String,
-    fields: List<MetadataField>,
-    emptyMessage: String
+    fields: List<MetadataField>
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -397,28 +382,16 @@ private fun MetadataBlock(
         shape = MaterialTheme.shapes.medium
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(title, style = MaterialTheme.typography.labelLarge)
-            if (fields.isEmpty()) {
-                Text(
-                    emptyMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                fields.forEachIndexed { index, field ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            field.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(field.value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    if (index != fields.lastIndex) HorizontalDivider()
+            fields.forEachIndexed { index, field ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(field.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(field.value, style = MaterialTheme.typography.bodyMedium)
                 }
+                if (index != fields.lastIndex) HorizontalDivider()
             }
         }
     }
@@ -427,28 +400,27 @@ private fun MetadataBlock(
 @Composable
 private fun HistoryRow(entry: ClipboardHistoryEntry, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
         colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = MaterialTheme.shapes.medium,
                 color = when (entry.kind) {
                     MediaKind.IMAGE -> MaterialTheme.colorScheme.primaryContainer
                     MediaKind.VIDEO -> MaterialTheme.colorScheme.tertiaryContainer
                     MediaKind.LINK -> MaterialTheme.colorScheme.secondaryContainer
                 },
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -468,7 +440,7 @@ private fun HistoryRow(entry: ClipboardHistoryEntry, onClick: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -478,19 +450,15 @@ private fun HistoryRow(entry: ClipboardHistoryEntry, onClick: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (!entry.processed || (entry.kind != MediaKind.LINK && entry.after.isNotEmpty())) {
                     Text(
-                        text = historyStatus(entry),
+                        text = if (!entry.processed) "Not processed" else "Metadata remains",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Text(
-                        text = formatTime(entry.capturedAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
+                Text(formatTime(entry.capturedAt), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Icon(
@@ -501,17 +469,6 @@ private fun HistoryRow(entry: ClipboardHistoryEntry, onClick: () -> Unit) {
             )
         }
     }
-}
-
-private fun historyStatus(entry: ClipboardHistoryEntry): String {
-    if (!entry.processed) return "Not processed"
-    val removedCount = entry.before.count { beforeField ->
-        entry.after.none { afterField ->
-            afterField.label == beforeField.label && afterField.value == beforeField.value
-        }
-    }
-    if (entry.kind != MediaKind.LINK && entry.after.isNotEmpty()) return "Review remaining metadata"
-    return if (removedCount == 0) "Prepared" else "$removedCount field(s) removed"
 }
 
 @Composable
@@ -532,39 +489,39 @@ private fun SettingsPage(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text("Output", style = MaterialTheme.typography.headlineSmall)
+        SettingsSection("Output")
         SettingSwitch(
-            icon = Icons.Outlined.ContentCopy,
+            icon = Icons.Outlined.DriveFileRenameOutline,
             title = "Sanitize filename",
-            supporting = "Replace the original name with a numbered filename. Turn off to keep the name.",
+            supporting = "Use numbered filenames",
             checked = rewriteFilename,
             onCheckedChange = onRewriteFilenameChanged
         )
         SettingSwitch(
             icon = Icons.Outlined.Movie,
             title = "Compress videos",
-            supporting = "Reduce videos to H.264/AAC, up to 720p. Leave off to preserve quality where possible.",
+            supporting = "H.264/AAC up to 720p",
             checked = compressVideo,
             onCheckedChange = onCompressVideoChanged
         )
 
-        Text("History", style = MaterialTheme.typography.headlineSmall)
+        SettingsSection("History")
         SettingSwitch(
             icon = Icons.Outlined.History,
             title = "Save cleaning history",
-            supporting = "Keep recent results and metadata comparisons. Temporary media can become unavailable; save files you need.",
+            supporting = "Keep recent results and metadata on this profile",
             checked = historyEnabled,
             onCheckedChange = onHistoryEnabledChanged
         )
 
-        Text("Links", style = MaterialTheme.typography.headlineSmall)
+        SettingsSection("Links")
         SettingSwitch(
             icon = Icons.Outlined.Link,
-            title = "Clean copied links",
-            supporting = "Remove known tracking and referral parameters. Rules work offline; shortened links need a connection.",
+            title = "Clean links",
+            supporting = "Remove tracking parameters",
             checked = linkCleaningEnabled,
             onCheckedChange = onLinkCleaningEnabledChanged
         )
@@ -572,15 +529,21 @@ private fun SettingsPage(
             SettingSwitch(
                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
                 title = "Expand short links",
-                supporting = "Contacts known shorteners to reveal the full link. Turn off to keep short links untouched.",
+                supporting = "Uses a network connection",
                 checked = expandShortLinks,
                 onCheckedChange = onExpandShortLinksChanged
             )
         }
 
-        Text("About", style = MaterialTheme.typography.titleLarge)
-        Text("CleanCopy ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium)
+        Text("CleanCopy ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 12.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun SettingsSection(title: String) {
+    Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
@@ -593,7 +556,7 @@ private fun SettingSwitch(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .heightIn(min = 64.dp).padding(vertical = 8.dp),
+            .heightIn(min = 56.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

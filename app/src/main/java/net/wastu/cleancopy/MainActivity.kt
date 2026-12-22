@@ -1,8 +1,6 @@
 package net.wastu.cleancopy
 
-import android.content.ClipboardManager
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -15,12 +13,14 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.wastu.cleancopy.clipboard.CleanCopyDefaultTileService
@@ -28,6 +28,7 @@ import net.wastu.cleancopy.clipboard.CleanCopyDefaultTileService
 class MainActivity : ComponentActivity() {
     private var resumeTick by mutableIntStateOf(0)
     private var quickSettingsPromptDismissed by mutableStateOf(false)
+    private var historyActionPending by mutableStateOf(false)
     private val openedFromTileSettings by lazy {
         intent.action == "android.service.quicksettings.action.QS_TILE_PREFERENCES" ||
             intent.getBooleanExtra(EXTRA_TILE_SETTINGS, false)
@@ -36,7 +37,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         quickSettingsPromptDismissed = QuickSettingsPromptStore.isDismissed(this)
-        refreshLinkRules()
         setContent {
              var selectedTab by rememberSaveable {
                  mutableIntStateOf(if (openedFromTileSettings) 1 else 0)
@@ -63,35 +63,37 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(ClipboardHistoryStore.entries(this@MainActivity))
             }
             val selectedHistory = history.firstOrNull { it.id == selectedHistoryId }
-            LaunchedEffect(resumeTick) {
-                history = ClipboardHistoryStore.entries(this@MainActivity)
+            val historyAccess by produceState(HistoryAccess.Checking, selectedHistory?.clipboardUri, resumeTick) {
+                value = HistoryAccess.Checking
+                val entry = selectedHistory ?: return@produceState
+                value = if (entry.kind == MediaKind.LINK) HistoryAccess.Ready else withContext(Dispatchers.IO) {
+                    val uri = Uri.parse(entry.clipboardUri)
+                    when {
+                        ClipboardHelper.isReadable(this@MainActivity, uri) -> HistoryAccess.Ready
+                        MediaExports.owns(this@MainActivity, uri) -> HistoryAccess.Expired
+                        else -> HistoryAccess.Unavailable
+                    }
+                }
             }
-
-            // Read clipboard URL to show preview in the button
-            var clipboardUrl by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(resumeTick) {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val text = runCatching { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim() }.getOrNull()
-                clipboardUrl = text?.let(LinkSanitizer::firstLink)
-            }
-
-            var showChooseSourceDialog by rememberSaveable { mutableStateOf(false) }
+            var showLinkInput by rememberSaveable { mutableStateOf(false) }
 
             CleanCopyTheme {
                 CleanCopyApp(
                     selectedTab = selectedTab,
                     history = history,
-                    clipboardUrl = clipboardUrl,
                     historyEnabled = historyEnabled,
                     rewriteFilename = rewriteFilename,
                     compressVideo = compressVideo,
                     selectedHistory = selectedHistory,
+                    historyAccess = historyAccess,
+                    historyActionPending = historyActionPending,
                     linkCleaningEnabled = linkCleaningEnabled,
                     expandShortLinks = expandShortLinks,
                     quickSettingsPromptDismissed = quickSettingsPromptDismissed,
                     onTabSelected = { selectedTab = it },
-                    onCleanCurrentClipboard = { openCleanCurrentClipboard() },
-                    onChooseSourceToClean = { showChooseSourceDialog = true },
+                    onCleanCurrentClipboard = ::openCleanCurrentClipboard,
+                    onChooseMedia = ::openCleanMedia,
+                    onEnterLink = { showLinkInput = true },
                     onHistorySelected = { selectedHistoryId = it.id },
                     onHistoryBack = { selectedHistoryId = null },
                     onOpenHistoryMedia = { openHistoryMedia(it) },
@@ -114,23 +116,20 @@ class MainActivity : ComponentActivity() {
                     onLinkCleaningEnabledChanged = {
                         linkCleaningEnabled = it
                         LinkCleanupStore.setEnabled(this@MainActivity, it)
+                        if (it) (application as CleanCopyApplication).refreshLinkRules()
                     },
                     onExpandShortLinksChanged = {
                         expandShortLinks = it
                         ShortLinkExpansionStore.setEnabled(this@MainActivity, it)
                     },
-                    onAddQuickSettingsTile = { addQuickSettingsTile() },
-                    onDismissQuickSettingsPrompt = {
-                        QuickSettingsPromptStore.dismiss(this@MainActivity)
-                        quickSettingsPromptDismissed = true
-                    }
+                    onAddQuickSettingsTile = ::addQuickSettingsTile,
+                    onDismissQuickSettingsPrompt = ::dismissQuickSettingsPrompt
                 )
 
-                if (showChooseSourceDialog) {
-                    ChooseSourceDialog(
-                        onDismiss = { showChooseSourceDialog = false },
-                        onChooseMedia = { openCleanMedia() },
-                        onCleanUrl = { url -> openCleanCustomUrl(url) }
+                if (showLinkInput) {
+                    CleanLinkSheet(
+                        onDismiss = { showLinkInput = false },
+                        onCleanUrl = ::openCleanCustomUrl
                     )
                 }
             }
@@ -140,11 +139,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumeTick++
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) resumeTick++
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -168,6 +162,11 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(this, CleanClipboardActivity::class.java))
     }
 
+    private fun dismissQuickSettingsPrompt() {
+        QuickSettingsPromptStore.dismiss(this)
+        quickSettingsPromptDismissed = true
+    }
+
     private fun addQuickSettingsTile() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             runCatching { startActivity(Intent("android.settings.QUICK_SETTINGS_SETTINGS")) }
@@ -182,14 +181,11 @@ class MainActivity : ComponentActivity() {
                 mainExecutor
             ) { result ->
                 when (result) {
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
-                        Toast.makeText(this, "CleanCopy added to Quick Settings", Toast.LENGTH_SHORT).show()
-                    }
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
-                        Toast.makeText(this, "CleanCopy is already in Quick Settings", Toast.LENGTH_SHORT).show()
-                    }
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {
-                        Toast.makeText(this, "CleanCopy was not added", Toast.LENGTH_SHORT).show()
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> dismissQuickSettingsPrompt()
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
+                    StatusBarManager.TILE_ADD_REQUEST_ERROR_NOT_CURRENT_USER -> {
+                        Toast.makeText(this, "Add the tile from the active Android user’s CleanCopy app", Toast.LENGTH_LONG).show()
                     }
                     else -> Toast.makeText(this, "Could not open the Quick Settings request", Toast.LENGTH_SHORT).show()
                 }
@@ -204,55 +200,77 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_HISTORY_ID = "net.wastu.cleancopy.extra.HISTORY_ID"
     }
 
-    private fun refreshLinkRules() {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { LinkRuleStore.updateIfStale(this@MainActivity) }
-        }
-    }
-
     private fun openHistoryMedia(entry: ClipboardHistoryEntry) {
-        val intent = if (entry.kind == MediaKind.LINK) {
-            Intent(Intent.ACTION_VIEW, Uri.parse(LinkSanitizer.firstLink(entry.clipboardUri) ?: entry.clipboardUri))
-        } else {
-            val mimeType = if (entry.kind == MediaKind.IMAGE) "image/*" else "video/*"
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(Uri.parse(entry.clipboardUri), mimeType)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (entry.kind == MediaKind.LINK) {
+            val link = LinkSanitizer.firstLink(entry.clipboardUri) ?: return
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                .onFailure { Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show() }
+        } else withHistoryMedia(entry) { uri, mime ->
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
         }
-        runCatching { startActivity(Intent.createChooser(intent, "Open media")) }
-            .onFailure {
-                Toast.makeText(this, "The saved media is no longer available", Toast.LENGTH_LONG).show()
-            }
     }
 
     private fun copyHistoryMedia(entry: ClipboardHistoryEntry) {
-        lifecycleScope.launch {
-            val readable = entry.kind == MediaKind.LINK || withContext(Dispatchers.IO) { ClipboardHelper.isReadable(this@MainActivity, Uri.parse(entry.clipboardUri)) }
-            val copied = readable && if (entry.kind == MediaKind.LINK) {
-                ClipboardHelper.copyText(this@MainActivity, entry.clipboardUri, entry.sourceName)
-            } else ClipboardHelper.copyMedia(this@MainActivity, listOf(Uri.parse(entry.clipboardUri)), entry.sourceName)
-            val message = when {
-                !copied -> "This file is no longer available. Choose the source again."
-                entry.kind == MediaKind.LINK -> "Text copied to clipboard"
-                else -> "Media added to clipboard"
-            }
-            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+        if (entry.kind == MediaKind.LINK) {
+            val copied = ClipboardHelper.copyText(this, entry.clipboardUri, entry.sourceName)
+            Toast.makeText(this, if (copied) "Copied" else "Couldn’t copy the link", Toast.LENGTH_SHORT).show()
+        } else withHistoryMedia(entry) { uri, mime ->
+            check(ClipboardHelper.copyMedia(this, listOf(uri), entry.sourceName, mime))
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun shareHistoryMedia(entry: ClipboardHistoryEntry) {
-        lifecycleScope.launch {
+        if (entry.kind == MediaKind.LINK) {
             runCatching {
-                val outgoing = if (entry.kind == MediaKind.LINK) Intent(Intent.ACTION_SEND).apply {
+                val outgoing = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, entry.clipboardUri)
-                } else withContext(Dispatchers.IO) {
-                    val uri = Uri.parse(entry.clipboardUri)
-                    ClipboardHelper.shareMediaIntent(this@MainActivity, listOf(uri), listOf(contentResolver.getType(uri)
-                        ?: if (entry.kind == MediaKind.IMAGE) "image/*" else "video/*"))
                 }
-                startActivity(Intent.createChooser(outgoing, "Share clean content"))
-            }.onFailure { Toast.makeText(this@MainActivity, "This result is no longer available to share", Toast.LENGTH_LONG).show() }
+                startActivity(Intent.createChooser(outgoing, null))
+            }.onFailure { Toast.makeText(this, "Couldn’t share the link", Toast.LENGTH_SHORT).show() }
+        } else withHistoryMedia(entry) { uri, mime ->
+            val outgoing = withContext(Dispatchers.IO) { ClipboardHelper.shareMediaIntent(this@MainActivity, listOf(uri), listOf(mime)) }
+            startActivity(Intent.createChooser(outgoing, null))
+        }
+    }
+
+    private fun withHistoryMedia(entry: ClipboardHistoryEntry, action: suspend (Uri, String) -> Unit) {
+        if (historyActionPending) return
+        historyActionPending = true
+        lifecycleScope.launch {
+            val original = Uri.parse(entry.clipboardUri)
+            var export: MediaExports.Export? = null
+            var transferred = false
+            try {
+                val (uri, mime) = withContext(Dispatchers.IO) {
+                    val provider = "$packageName.fileprovider"
+                    val selected = if (original.scheme == "file" || original.authority == provider) {
+                        MediaExports.prepare(this@MainActivity, original, entry.sourceName).also { export = it }.uri
+                    } else {
+                        check(ClipboardHelper.isReadable(this@MainActivity, original))
+                        original
+                    }
+                    selected to ClipboardHelper.mediaMimeType(this@MainActivity, selected)
+                }
+                action(uri, mime)
+                transferred = true
+                if (uri != original) {
+                    ClipboardHistoryStore.replaceUri(this@MainActivity, original.toString(), uri.toString())
+                    resumeTick++
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Couldn’t open this file", Toast.LENGTH_SHORT).show()
+                resumeTick++
+            } finally {
+                if (!transferred) withContext(NonCancellable + Dispatchers.IO) {
+                    export?.let { MediaExports.discard(this@MainActivity, it) }
+                }
+                historyActionPending = false
+            }
         }
     }
 }

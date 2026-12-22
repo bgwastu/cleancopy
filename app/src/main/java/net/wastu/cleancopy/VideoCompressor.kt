@@ -10,6 +10,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -80,6 +81,7 @@ object VideoCompressor {
             transformer = Transformer.Builder(context)
                 .setVideoMimeType(MimeTypes.VIDEO_H264)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(DefaultEncoderFactory.Builder(context).setEnableFallback(targetHeight != null).build())
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) {
                         finish { it.resume(Unit) }
@@ -110,6 +112,13 @@ object VideoCompressor {
                 )
                 .build()
 
+            try {
+                transformer.start(editedMediaItem, output.absolutePath)
+            } catch (failure: Exception) {
+                finish { it.resumeWithException(failure) }
+                return@suspendCancellableCoroutine
+            }
+            if (!continuation.isActive) return@suspendCancellableCoroutine
             pollingJob = CoroutineScope(Dispatchers.Main.immediate).launch {
                 val progressHolder = ProgressHolder()
                 while (isActive && continuation.isActive) {
@@ -119,7 +128,6 @@ object VideoCompressor {
                     delay(PROGRESS_POLL_MS)
                 }
             }
-            transformer.start(editedMediaItem, output.absolutePath)
         }
     }
 

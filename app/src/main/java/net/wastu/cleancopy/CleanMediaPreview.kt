@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,9 +59,16 @@ fun CleanMediaPreview(uri: Uri?, kind: MediaKind, name: String, modifier: Modifi
                 lifecycle.addObserver(observer)
                 onDispose { lifecycle.removeObserver(observer); player.release() }
             }
-            AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = true } },
-                update = { it.player = player }, modifier = Modifier.fillMaxSize())
-            if (error) Text("Video preview unavailable. Try opening the saved file.", color = MaterialTheme.colorScheme.error)
+            if (error) {
+                Text("Video preview unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                val backdrop = MaterialTheme.colorScheme.scrim.toArgb()
+                AndroidView(factory = { PlayerView(it) }, update = {
+                    it.player = player
+                    it.setBackgroundColor(backdrop)
+                    it.setShutterBackgroundColor(backdrop)
+                }, modifier = Modifier.fillMaxSize())
+            }
         } else {
             var loading by remember(uri) { mutableStateOf(true) }
             val bitmap by produceState<Bitmap?>(null, uri) {

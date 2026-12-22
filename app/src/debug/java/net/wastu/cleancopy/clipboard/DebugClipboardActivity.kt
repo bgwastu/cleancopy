@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
 import android.util.Log
+import net.wastu.cleancopy.ClipboardHelper
 
 /** Debug-only foreground clipboard assertion helper. */
 class DebugClipboardActivity : Activity() {
@@ -23,7 +24,7 @@ class DebugClipboardActivity : Activity() {
         val values = clip?.let { (0 until it.itemCount).map { index ->
             val uri = it.getItemAt(index).uri
             val text = it.getItemAt(index).text
-            "uri=$uri type=${uri?.let(contentResolver::getType)} text=$text"
+            "uri=$uri type=${uri?.let(contentResolver::getType)} readable=${uri?.let { ClipboardHelper.isReadable(this, it) }} text=$text"
         } } ?: emptyList()
         Log.i(TAG, "Clipboard items=${values.joinToString()}")
         finish()

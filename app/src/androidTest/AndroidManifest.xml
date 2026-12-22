@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity android:name="net.wastu.cleancopy.MediaReceiverActivity" android:exported="true" />
+        <activity android:name="net.wastu.cleancopy.ProfilePolicyActivity" android:exported="true" />
+        <receiver android:name="net.wastu.cleancopy.ProfilePolicyActivity$Admin"
+            android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/profile_test_admin" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

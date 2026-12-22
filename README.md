@@ -34,30 +34,34 @@ CleanCopy makes clean copies of images, videos, and links before you share them.
 
 ## Install
 
-Download the latest APK from [GitHub Releases](https://github.com/bgwastu/cleancopy/releases).
-
-For automatic updates, install [Obtainium](https://github.com/ImranR98/Obtainium), tap **Add app**, and paste this repository URL:
-
-```text
-https://github.com/bgwastu/cleancopy
-```
-
-Obtainium watches the GitHub Releases page and can notify you when a new APK is available. CleanCopy does not currently have an app-store listing, so this is the simplest update path.
+Download the latest APK from [GitHub Releases](https://github.com/bgwastu/cleancopy/releases). For update notifications, add this repository to [Obtainium](https://github.com/ImranR98/Obtainium).
 
 ## Use it
 
-1. Share an image or video to **Clean Media**, or add the CleanCopy Quick Settings tile.
-2. From the tile, choose **Camera**, **Choose photo or video**, or **Current clipboard**.
-3. CleanCopy removes supported metadata and shows the result without changing your clipboard.
-4. Choose **Copy to clipboard**, **Save to Downloads**, or **Share clean media**. For several files, swipe to preview each item or choose **Save all to Downloads**.
+1. On the home screen, choose **Clean clipboard**, **Photos & videos**, or **Enter link**. You can also share an image or video from another app to **Clean Media**.
+2. The optional Quick Settings tile opens **Camera**, **Photos & videos**, and **Current clipboard**.
+3. Review the result. Open **Details** to see what was removed.
+4. Choose **Copy**, **Save**, or **Share**. Swipe through a batch and use **Retry failed** if some files couldn't be processed.
 
-Use **Clean current clipboard** when the media is already in your clipboard. Link cleaning is enabled from Settings. Short links from Google Maps, share.google, Shopee, Tokopedia, TikTok, Instagram, X (t.co), and YouTube are expanded through a connection; turn off **Expand short links** in Settings to keep them as-is.
+**Save** writes to Downloads on Android 10 and later. On Android 8 and 9, choose a location in the system file picker. Copies exported for the clipboard or Sharesheet expire seven days after you last copied or shared them from CleanCopy.
+
+Enable link cleaning in Settings. Short links from Google Maps, share.google, Shopee, Tokopedia, TikTok, Instagram, X (t.co), and YouTube are expanded through a connection. Turn off **Expand short links** to keep them as-is.
+
+Use **Share** to send a video as a file. **Copy** works with receiving apps that support pasting video. Use **Video options** → **Make H.264 copy** if a receiving app cannot play the original format.
+
+### Android profiles
+
+Install CleanCopy in each Work Profile, Private Space, or Android user where you want to use it. Settings, history, and Downloads belong to the profile that runs CleanCopy. Use the system Sharesheet or file picker to select a profile when Android offers that option. Work policies can restrict sharing and clipboard access. Unlock Private Space to share with apps there.
+
+Quick Settings belongs to the active Android user. You can also launch CleanCopy or share to it from the profile where the file is available.
 
 ## Build
 
 ```text
 ./gradlew lintDebug testDebugUnitTest assembleDebug
 ```
+
+CI runs device tests on Android 8 and Android 16. To run the profile checks locally, build with `./gradlew assembleDebug assembleDebugAndroidTest` and run `python3 scripts/android-profile-tests.py --serial emulator-5554` on a disposable Android 16 emulator.
 
 Publish from a `vMAJOR.MINOR.PATCH` tag on `main`. CI checks that the APK's version name matches the tag and uses that version in the published filename.
 

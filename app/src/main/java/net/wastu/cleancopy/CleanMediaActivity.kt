@@ -1,5 +1,6 @@
 package net.wastu.cleancopy
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,31 +19,47 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 open class CleanMediaActivity : ComponentActivity() {
     private val model by lazy { ViewModelProvider(this)[CleaningViewModel::class.java] }
-    private var clipboardAttempt = 0
+    private var clipboardRead: Job? = null
     private val readsClipboard get() =
-        (this is CleanClipboardActivity && !intent.hasExtra(CleanClipboardActivity.EXTRA_INPUT_TEXT)) ||
-            intent.getBooleanExtra(EXTRA_CURRENT_CLIPBOARD, false)
+        this is CleanClipboardActivity && !intent.hasExtra(CleanClipboardActivity.EXTRA_INPUT_TEXT)
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) finish() else model.start(uris)
+    }
+    private val document = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data.takeIf { result.resultCode == Activity.RESULT_OK }
+        val uri = data?.data
+        if (uri != null) {
+            val grants = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            if (grants != 0) runCatching { contentResolver.takePersistableUriPermission(uri, grants) }
+        }
+        model.completeDocumentRequest(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        model.restore(savedInstanceState?.getBundle(STATE_CLEANING))
         setContent {
             CleanCopyTheme {
-                BackHandler { if (!model.saving) close() }
+                BackHandler { close() }
                 val notice = model.notice
                 LaunchedEffect(notice) {
                     if (notice != null) {
@@ -51,48 +68,77 @@ open class CleanMediaActivity : ComponentActivity() {
                     }
                 }
                 if (!model.started) {
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.2f)))
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center) {
+                        if (readsClipboard) CircularProgressIndicator(Modifier.size(28.dp))
+                    }
                 } else model.result?.let { data ->
                     CleanResultModal(
                         result = data,
                         onDismiss = ::close,
                         onCopyToClipboard = ::copyText,
-                        mediaItems = model.media.map { CleanResultMediaItem(it.uri, it.displayName, it.kind, it.details) },
+                        mediaItems = model.media.map { CleanResultMediaItem(it.uri, it.displayName, it.kind, it.details, it.compatible) },
                         onCopyMedia = if (data.kind != MediaKind.LINK) ::copyMedia else null,
-                        onSaveMedia = if (data.kind != MediaKind.LINK && Build.VERSION.SDK_INT >= 29) {
-                            { index, all -> model.save(selection(index, all)) }
-                        } else null,
+                        onSaveMedia = if (data.kind != MediaKind.LINK) ::saveMedia else null,
+                        saveAllAvailable = Build.VERSION.SDK_INT >= 29,
                         onShareMedia = if (data.kind != MediaKind.LINK) ::shareMedia else null,
                         onShare = if (data.kind == MediaKind.LINK) ::shareText else null,
                         onOpenInBrowser = if (data.kind == MediaKind.LINK && LinkSanitizer.firstLink(data.cleanedText.orEmpty()) != null) ::openBrowser else null,
-                        busy = model.saving
+                        busy = model.transferInProgress,
+                        saving = model.saving,
+                        converting = model.converting,
+                        progress = model.progress.takeUnless { model.indeterminate },
+                        onConvert = { index -> model.media.getOrNull(index)?.let(model::convertVideo) },
+                        onCancelConversion = model::cancelConversion,
+                        issues = model.issues,
+                        retrying = model.processing,
+                        onRetry = model::retryFailed
                     )
                 } ?: ProcessingSheet(
                     status = model.status,
-                    progress = model.progress,
+                    progress = model.progress.takeUnless { model.indeterminate },
                     error = model.error,
+                    issues = model.issues,
                     onCancel = ::close,
-                    onRetry = ::retry
+                    onRetry = if (readsClipboard || model.hasInput) ::retry else null,
+                    onChooseFiles = if (this@CleanMediaActivity !is CleanClipboardActivity || readsClipboard) ::chooseNewFiles else null
                 )
             }
         }
         if (model.started || model.pickerRequested) return
+        if (this is ShareReceiverActivity) {
+            val uris = ClipboardHelper.extractIncomingUris(intent)
+            if (uris.isNotEmpty()) {
+                val mimeHint = ClipboardHelper.specificMediaMimeType(intent.type) ?: intent.clipData?.mediaMimeHint()
+                model.start(uris, mimeHint = mimeHint)
+            } else {
+                val sharedText = ClipboardHelper.extractIncomingText(intent)
+                if (sharedText.isNotBlank()) model.start(inputText = sharedText)
+                else model.showInputError("No readable file or link in this share")
+            }
+            return
+        }
         val text = intent.getStringExtra(CleanClipboardActivity.EXTRA_INPUT_TEXT)
-        val explicitUris = intent.getStringArrayListExtra(EXTRA_INPUT_URIS)?.map(Uri::parse).orEmpty()
-        val shareUris = ClipboardHelper.extractIncomingUris(intent)
+        val explicitUris = intent.clipData?.mediaUris().orEmpty()
         val debugUri = if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_DEBUG_PATH)?.let { Uri.fromFile(File(it)) } else null
         when {
             text != null -> model.start(inputText = text)
-            explicitUris.isNotEmpty() -> model.start(explicitUris)
-            shareUris.isNotEmpty() -> model.start(shareUris)
+            explicitUris.isNotEmpty() -> model.start(explicitUris, cameraCapture = intent.getBooleanExtra(EXTRA_CAMERA_CAPTURE, false))
             debugUri != null -> model.start(listOf(debugUri))
-            this is ShareReceiverActivity -> model.start(inputText = ClipboardHelper.extractIncomingText(intent))
-            this is CleanClipboardActivity || intent.getBooleanExtra(EXTRA_CURRENT_CLIPBOARD, false) -> Unit // Read only after focus.
+            readsClipboard -> Unit // Read only after focus.
             else -> {
                 model.pickerRequested = true
-                picker.launch(arrayOf("image/*", "video/*"))
+                runCatching { picker.launch(arrayOf("image/*", "video/*")) }.onFailure {
+                    Toast.makeText(this, "File picker unavailable in this profile", Toast.LENGTH_LONG).show()
+                    finish()
+                }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBundle(STATE_CLEANING, model.saveState())
+        super.onSaveInstanceState(outState)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -101,20 +147,28 @@ open class CleanMediaActivity : ComponentActivity() {
     }
 
     private fun retry() {
-        if (readsClipboard) {
-            clipboardAttempt = 0
-            readClipboard(retry = true)
-        } else model.retry()
+        if (readsClipboard && !model.hasMediaInput) readClipboard(retry = true)
+        else model.retry()
     }
 
     private fun readClipboard(retry: Boolean = false) {
-        if ((model.started && !retry) || isFinishing) return
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = runCatching { clipboard.primaryClip }.getOrNull()
-        if (clip == null && clipboardAttempt++ < 10) {
-            window.decorView.postDelayed({ readClipboard(retry) }, 150)
-            return
+        if ((model.started && !retry) || clipboardRead?.isActive == true || !canReadClipboard()) return
+        clipboardRead = lifecycleScope.launch {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            var clip = runCatching { clipboard.primaryClip }.getOrNull()
+            for (attempt in 1..10) {
+                if (clip != null) break
+                delay(150)
+                if (!canReadClipboard()) return@launch
+                clip = runCatching { clipboard.primaryClip }.getOrNull()
+            }
+            handleClipboard(clip, retry)
         }
+    }
+
+    private fun canReadClipboard() = !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    private fun handleClipboard(clip: ClipData?, retry: Boolean) {
         val uris = clip?.mediaUris().orEmpty()
         val text = clip?.let { data ->
             (0 until data.itemCount).mapNotNull { index ->
@@ -124,9 +178,12 @@ open class CleanMediaActivity : ComponentActivity() {
             }.joinToString("\n")
         }.orEmpty()
         when {
-            uris.isNotEmpty() -> if (retry) model.retry(uris, inputText = null) else model.start(uris)
-            text.isNotBlank() -> if (retry) model.retry(emptyList(), text) else model.start(inputText = text)
-            else -> model.showInputError("No readable image, video, or link found in the clipboard")
+            uris.isNotEmpty() -> {
+                val mimeHint = clip?.mediaMimeHint()
+                if (retry) model.retry(uris, inputText = null, mimeHint = mimeHint) else model.start(uris, mimeHint = mimeHint)
+            }
+            text.isNotBlank() -> if (retry) model.retry(emptyList(), text, mimeHint = null) else model.start(inputText = text)
+            else -> model.showInputError("No readable clipboard item")
         }
     }
 
@@ -135,12 +192,10 @@ open class CleanMediaActivity : ComponentActivity() {
     private fun copyMedia(index: Int, all: Boolean) {
         val items = selection(index, all)
         lifecycleScope.launch {
-            val readable = withContext(Dispatchers.IO) { items.isNotEmpty() && items.all { ClipboardHelper.isReadable(this@CleanMediaActivity, it.uri) } }
-            val copied = readable && ClipboardHelper.copyMedia(this@CleanMediaActivity, items.map { it.uri })
-            if (copied) {
-                model.retainOutputs(items)
-                model.notice = "Media added to clipboard"
-            } else model.notice = "Could not copy this media. Choose the source again."
+            publish(items, "Couldn’t copy the file") { uris ->
+                check(ClipboardHelper.copyMedia(this@CleanMediaActivity, uris, mimeType = items.singleOrNull()?.mimeType))
+                model.notice = if (items.any { it.kind == MediaKind.VIDEO }) "Video copied" else "Media copied"
+            }
         }
     }
 
@@ -148,20 +203,43 @@ open class CleanMediaActivity : ComponentActivity() {
         val copied = ClipboardHelper.copyText(this, model.result?.cleanedText.orEmpty())
         if (copied) {
             model.linkResult?.let { recordCleanedLinks(this, it) }
-            model.notice = "Text copied to clipboard"
-        } else model.notice = "Could not copy the text"
+            model.notice = "Copied"
+        } else model.notice = "Couldn’t copy the link"
     }
 
     private fun shareMedia(index: Int, all: Boolean) {
         val items = selection(index, all)
         lifecycleScope.launch {
-            runCatching {
+            publish(items, "Couldn’t share the file") { uris ->
                 val outgoing = withContext(Dispatchers.IO) {
-                    ClipboardHelper.shareMediaIntent(this@CleanMediaActivity, items.map { it.uri }, items.map { it.mimeType })
+                    ClipboardHelper.shareMediaIntent(this@CleanMediaActivity, uris, items.map { it.mimeType })
                 }
-                startActivity(Intent.createChooser(outgoing, "Share clean media"))
-                model.retainOutputs(items)
-            }.onFailure { model.notice = "Could not share this media. Choose the source again." }
+                startActivity(Intent.createChooser(outgoing, null))
+            }
+        }
+    }
+
+    private suspend fun publish(items: List<PreparedMedia>, error: String, send: suspend (List<Uri>) -> Unit) {
+        if (items.isEmpty() || model.transferInProgress) return
+        try {
+            model.publish(items, send)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            model.notice = error
+        }
+    }
+
+    private fun saveMedia(index: Int, all: Boolean) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            model.save(selection(index, all))
+            return
+        }
+        val item = model.media.getOrNull(index) ?: return
+        model.requestDocumentSave(item)
+        runCatching { document.launch(createMediaDocument(item)) }.onFailure {
+            model.completeDocumentRequest(null)
+            model.notice = "File picker unavailable in this profile"
         }
     }
 
@@ -181,41 +259,70 @@ open class CleanMediaActivity : ComponentActivity() {
     }
 
     private fun close() {
-        if (model.saving) return
+        if (model.transferInProgress) return
         model.discard()
         finish()
     }
 
+    private fun chooseNewFiles() {
+        startActivity(Intent(this, CleanMediaActivity::class.java))
+        close()
+    }
+
     companion object {
         const val EXTRA_DEBUG_PATH = "net.wastu.cleancopy.extra.CLEAN_DEBUG_PATH"
-        const val EXTRA_CURRENT_CLIPBOARD = "net.wastu.cleancopy.extra.CURRENT_CLIPBOARD"
-        const val EXTRA_INPUT_URIS = "net.wastu.cleancopy.extra.INPUT_URIS"
+        internal const val EXTRA_CAMERA_CAPTURE = "net.wastu.cleancopy.extra.CAMERA_CAPTURE"
+        private const val STATE_CLEANING = "cleaning_session"
     }
 }
 
-internal fun ClipData.mediaUris(): List<Uri> = buildList {
-    fun collect(data: ClipData?) {
-        if (data == null) return
-        repeat(data.itemCount) { index ->
-            val item = data.getItemAt(index)
-            item.uri?.takeIf { it.scheme in setOf("content", "file") }?.let(::add)
-            item.intent?.let { addAll(ClipboardHelper.extractIncomingUris(it)) }
-        }
+internal fun createMediaDocument(item: PreparedMedia): Intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+    .addCategory(Intent.CATEGORY_OPENABLE)
+    .setType(item.mimeType)
+    .putExtra(Intent.EXTRA_TITLE, item.displayName)
+
+private fun ClipData.mediaUris(): List<Uri> = buildList {
+    repeat(itemCount) { index ->
+        val item = getItemAt(index)
+        item.uri?.takeIf { it.scheme == "content" }?.let(::add)
+        item.intent?.let { addAll(ClipboardHelper.extractIncomingUris(it)) }
     }
-    collect(this@mediaUris)
 }.distinct()
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun ClipData.mediaMimeHint(): String? = (0 until description.mimeTypeCount)
+    .mapNotNull { ClipboardHelper.specificMediaMimeType(description.getMimeType(it)) }
+    .distinct().singleOrNull()
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ProcessingSheet(status: String, progress: Float, error: String?, onCancel: () -> Unit, onRetry: () -> Unit) {
+private fun ProcessingSheet(
+    status: String,
+    progress: Float?,
+    error: String?,
+    issues: List<MediaIssue>,
+    onCancel: () -> Unit,
+    onRetry: (() -> Unit)?,
+    onChooseFiles: (() -> Unit)?
+) {
+    val actionPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(if (error == null) "Preparing clean content" else "Could not finish", style = MaterialTheme.typography.titleLarge)
-            Text(error ?: status, style = MaterialTheme.typography.bodyLarge)
-            if (error == null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            if (error != null) Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
-            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(error ?: status, style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (error == null) MediaProgress(progress)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
+                if (error != null && onChooseFiles != null) {
+                    OutlinedButton(onClick = onChooseFiles, contentPadding = actionPadding) { Text("Choose files") }
+                }
+                TextButton(onClick = onCancel, contentPadding = actionPadding) { Text("Cancel") }
+                if (error != null && onRetry != null) {
+                    Button(onClick = onRetry, contentPadding = actionPadding) { Text("Try again") }
+                }
+            }
+            if (error != null && issues.isNotEmpty()) MediaIssueList(issues)
         }
     }
 }

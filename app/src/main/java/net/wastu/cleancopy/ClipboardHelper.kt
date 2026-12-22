@@ -7,31 +7,36 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 object ClipboardHelper {
 
     /** Publishes readable media URIs. The receiving app decides which MIME types it can paste. */
-    fun copyMedia(
+    suspend fun copyMedia(
         context: Context,
         uris: List<Uri>,
         label: String = "CleanCopy clean media",
         mimeType: String? = null
     ): Boolean {
         if (uris.isEmpty()) return false
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return false
 
-        return runCatching {
-            check(uris.all { isReadable(context, it) }) { "A cleaned file is no longer available" }
-            val mimeTypes = uris.flatMap { uri ->
-                buildMimeTypesList(mimeType ?: context.contentResolver.getType(uri)
-                    ?: extensionToMime(uri.lastPathSegment?.substringAfterLast('.', "")))
-            }.distinct()
-            val clip = ClipData(ClipDescription(label, mimeTypes.toTypedArray()), ClipData.Item(uris.first()))
-            uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        return try {
+            val clip = withContext(Dispatchers.IO) {
+                if (!uris.all { it.scheme == "content" && isReadable(context, it) }) return@withContext null
+                val types = uris.map { mimeType ?: mediaMimeType(context, it) }
+                mediaClip(label, uris, types + ClipDescription.MIMETYPE_TEXT_URILIST)
+            } ?: return false
             clipboard.setPrimaryClip(clip)
             true
-        }.getOrDefault(false)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun isReadable(context: Context, uri: Uri): Boolean = runCatching {
@@ -39,17 +44,30 @@ object ClipboardHelper {
     }.getOrDefault(false)
 
     fun shareMediaIntent(context: Context, uris: List<Uri>, mimeTypes: List<String>): Intent {
-        require(uris.isNotEmpty() && uris.all { isReadable(context, it) }) { "The cleaned media is no longer available" }
+        require(uris.isNotEmpty() && uris.all { it.scheme == "content" && isReadable(context, it) }) {
+            "The cleaned media is no longer available"
+        }
         val type = commonMimeType(mimeTypes)
         return Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
             this.type = type
             if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.first())
             else putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            clipData = ClipData(ClipDescription("CleanCopy clean media", mimeTypes.distinct().toTypedArray()), ClipData.Item(uris.first())).also { clip ->
-                uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
-            }
+            clipData = mediaClip("CleanCopy clean media", uris, mimeTypes)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+    }
+
+    private fun mediaClip(label: String, uris: List<Uri>, types: List<String>): ClipData =
+        ClipData(label, types.distinct().toTypedArray(), ClipData.Item(uris.first())).apply {
+            uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+        }
+
+    internal fun mediaMimeType(context: Context, uri: Uri): String =
+        runCatching { context.contentResolver.getType(uri) }.getOrNull()?.let(::specificMediaMimeType)
+            ?: extensionToMime(uri.lastPathSegment?.substringAfterLast('.', ""))
+
+    internal fun specificMediaMimeType(type: String?): String? = type?.lowercase(Locale.ROOT)?.takeIf {
+        (it.startsWith("image/") || it.startsWith("video/")) && it.substringAfter('/').isNotBlank() && '*' !in it
     }
 
     internal fun commonMimeType(types: List<String>): String {
@@ -124,19 +142,17 @@ object ClipboardHelper {
      * Supports ACTION_SEND (EXTRA_STREAM, intent.data, clipData), ACTION_SEND_MULTIPLE.
      */
     fun extractIncomingUris(intent: Intent): List<Uri> = buildList {
+        // Keep Android's user-qualified URI intact so the grant resolves in the source profile.
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 val stream = runCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()
-                if (stream != null && stream.scheme in setOf("content", "file")) {
-                    add(stream)
-                }
-                intent.data?.let { if (it.scheme in setOf("content", "file")) add(it) }
+                stream?.takeIf { it.scheme == "content" }?.let(::add)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val streamList = runCatching { IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }.getOrNull()
-                if (!streamList.isNullOrEmpty()) {
-                    streamList.filter { it.scheme in setOf("content", "file") }.forEach(::add)
-                }
+                val streams: List<*>? = runCatching {
+                    IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                }.getOrNull()
+                streams.orEmpty().filterIsInstance<Uri>().filter { it.scheme == "content" }.forEach(::add)
             }
         }
 
@@ -144,24 +160,12 @@ object ClipboardHelper {
         if (clipData != null) {
             for (i in 0 until clipData.itemCount) {
                 val uri = clipData.getItemAt(i).uri
-                if (uri != null && uri.scheme in setOf("content", "file")) {
+                if (uri != null && uri.scheme == "content") {
                     add(uri)
                 }
             }
         }
-    }.distinct()
-
-    fun buildMimeTypesList(detectedMime: String): List<String> = buildList {
-        add(detectedMime)
-        when {
-            detectedMime.startsWith("image/") -> {
-                if (detectedMime != "image/*") add("image/*")
-            }
-            detectedMime.startsWith("video/") -> {
-                if (detectedMime != "video/*") add("video/*")
-            }
-        }
-        add("text/uri-list")
+        if (isEmpty()) intent.data?.takeIf { it.scheme == "content" }?.let(::add)
     }.distinct()
 
     fun extensionToMime(extension: String?): String = when (extension?.lowercase(Locale.US)) {

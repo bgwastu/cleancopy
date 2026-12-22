@@ -2,7 +2,6 @@ package net.wastu.cleancopy
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import java.util.Locale
 
 enum class MediaKind {
@@ -20,11 +19,12 @@ data class MediaDescriptor(
 )
 
 object MediaTypeDetector {
-    fun detect(context: Context, uri: Uri): MediaDescriptor {
+    fun detect(context: Context, uri: Uri, name: String? = null, mimeHint: String? = null): MediaDescriptor {
         val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            ?.lowercase(Locale.US)
-            ?.takeUnless { it == "application/octet-stream" || it.endsWith("/*") }
-            ?: (displayName(context, uri) ?: uri.lastPathSegment)?.let(::mimeFromName)
+            ?.let(ClipboardHelper::specificMediaMimeType)
+            ?: mimeFromName(name ?: ClipboardMetadataReader.displayName(context, uri))
+            ?: mimeFromName(uri.lastPathSegment)
+            ?: ClipboardHelper.specificMediaMimeType(mimeHint)
             ?: error("The selected item has no recognizable media type")
 
         return when {
@@ -48,28 +48,7 @@ object MediaTypeDetector {
         }
     }
 
-    private fun displayName(context: Context, uri: Uri): String? = runCatching {
-        context.contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
-    }.getOrNull()
-
-    private fun mimeFromName(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "heic", "heif" -> "image/heic"
-        "mp4", "m4v" -> "video/mp4"
-        "mov" -> "video/quicktime"
-        "3gp" -> "video/3gpp"
-        "webm" -> "video/webm"
-        else -> "application/octet-stream"
-    }
+    private fun mimeFromName(name: String?): String? = ClipboardHelper.specificMediaMimeType(
+        ClipboardHelper.extensionToMime(name?.substringAfterLast('.', ""))
+    )
 }

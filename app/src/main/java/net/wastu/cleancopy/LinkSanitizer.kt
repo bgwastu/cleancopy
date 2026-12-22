@@ -11,6 +11,7 @@ import java.net.URL
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
 
 data class LinkCleanResult(
@@ -86,16 +87,16 @@ object LinkSanitizer {
         return trimUrl(match.group())
     }
 
-    fun cleanText(
+    internal fun cleanText(
         input: String,
         providers: List<LinkRuleProvider>,
         removeReferrals: Boolean,
-        resolver: ((String) -> LinkCleanResult)? = null
+        deadline: LinkDeadline = LinkDeadline(),
+        resolver: ((String, LinkDeadline) -> LinkCleanResult)? = null
     ): LinkBatchResult {
         val matches = urlPattern.matcher(input)
         val replacements = mutableListOf<Triple<Int, Int, LinkCleanResult>>()
         val expansions = mutableMapOf<String, LinkCleanResult>()
-        val deadline = System.nanoTime() + EXPANSION_BUDGET_NANOS
         while (matches.find()) {
             val raw = matches.group()
             val link = trimUrl(raw)
@@ -103,12 +104,12 @@ object LinkSanitizer {
             val local = cleanUrl(link, providers, removeReferrals)
             val resolved = resolver?.let { resolve ->
                 expansions[link] ?: run {
-                    if (System.nanoTime() >= deadline) {
-                        LinkCleanResult(link, link, emptyList(), emptyList(), "Short-link expansion timed out")
-                    } else {
-                        runCatching { resolve(link) }.getOrElse {
-                            LinkCleanResult(link, link, emptyList(), emptyList(), "Could not expand the shortened link")
-                        }
+                    try {
+                        resolve(link, deadline)
+                    } catch (interrupted: InterruptedException) {
+                        throw interrupted
+                    } catch (_: Exception) {
+                        LinkCleanResult(link, link, emptyList(), emptyList(), "Could not expand the shortened link")
                     }
                 }.also { expansions[link] = it }
             }
@@ -281,7 +282,6 @@ object LinkSanitizer {
     }.getOrDefault(false)
 
     private const val MAX_REDIRECT_HOPS = 5
-    private const val EXPANSION_BUDGET_NANOS = 8_000_000_000L
 }
 
 object LinkCleanupStore {
@@ -315,6 +315,8 @@ object LinkRuleStore {
     private const val RULES_FILE = "clearurls-rules.json"
     private const val MAX_BYTES = 1_000_000
     private const val MIN_PROVIDERS = 20
+    private const val RETRY_MILLIS = 60 * 60 * 1000L
+    private val refreshing = AtomicBoolean(false)
 
     fun providers(context: Context): List<LinkRuleProvider> {
         val downloaded = runCatching { parse(File(context.filesDir, RULES_FILE).readText()) }.getOrNull()
@@ -343,10 +345,19 @@ object LinkRuleStore {
         return merged.values.toList()
     }
 
-    fun updateIfStale(context: Context) {
-        val file = File(context.filesDir, RULES_FILE)
-        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 7 * 24 * 60 * 60 * 1000L) {
-            runCatching { update(context) } // Bundled rules remain available offline.
+    internal fun updateIfStale(context: Context) {
+        if (!LinkCleanupStore.isEnabled(context) || !refreshing.compareAndSet(false, true)) return
+        try {
+            val now = System.currentTimeMillis()
+            val file = File(context.filesDir, RULES_FILE)
+            if (file.exists() && now - file.lastModified() < 7 * 24 * 60 * 60 * 1000L) return
+            val preferences = context.getSharedPreferences("link_rule_refresh", Context.MODE_PRIVATE)
+            val lastAttempt = preferences.getLong("last_attempt", 0)
+            if (now - lastAttempt in 0 until RETRY_MILLIS) return
+            preferences.edit().putLong("last_attempt", now).apply()
+            runCatching { update(context) }
+        } finally {
+            refreshing.set(false)
         }
     }
 
@@ -356,7 +367,7 @@ object LinkRuleStore {
         check(temporary.renameTo(File(context.filesDir, RULES_FILE))) { "Could not store the updated rules" }
     }
 
-    fun update(context: Context): Int {
+    private fun update(context: Context): Int {
         var lastError: Throwable? = null
         catalogSources.forEach { source ->
             try {

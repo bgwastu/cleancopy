@@ -44,17 +44,19 @@ object NetworkRedirectResolver {
     private val googleShareHop = Regex("^www\\.google\\.[a-z.]+$")
     private val youtubeId = Regex("[A-Za-z0-9_-]{6,64}")
 
-    fun resolve(url: String): LinkCleanResult {
+    fun resolve(url: String): LinkCleanResult = resolve(url, LinkDeadline())
+
+    internal fun resolve(url: String, deadline: LinkDeadline): LinkCleanResult {
         expandYouTube(url)?.let { return it }
         val uri = runCatching { URI(url) }.getOrNull() ?: return unchanged(url)
         val host = uri.host?.lowercase(Locale.US) ?: return unchanged(url)
         val path = uri.rawPath.orEmpty()
-        if (host in facebookHosts && path.startsWith("/share/")) return resolveFacebook(url)
+        if (host in facebookHosts && path.startsWith("/share/")) return resolveFacebook(url, deadline)
         if (!isExpandable(host, path)) return unchanged(url)
-        return resolveShortLink(url)
+        return resolveShortLink(url, deadline)
     }
 
-    private fun resolveShortLink(url: String): LinkCleanResult {
+    private fun resolveShortLink(url: String, deadline: LinkDeadline): LinkCleanResult {
         var current = url
         val hops = mutableListOf<String>()
         val visited = mutableSetOf<String>()
@@ -68,7 +70,7 @@ object NetworkRedirectResolver {
                 val path = uri?.rawPath.orEmpty()
                 if (!isExpandable(host, path)) return success(url, current, hops)
 
-                val response = http.get(current, userAgentFor(host), REQUEST_TIMEOUT_MS, MAX_BODY_BYTES)
+                val response = get(current, userAgentFor(host), deadline)
                 when {
                     response.code in 200..299 -> {
                         val destination = destinationFrom(current, host, response)
@@ -90,12 +92,14 @@ object NetworkRedirectResolver {
                 }
             }
             failed(url, current, hops, "Network redirect limit reached")
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
         } catch (error: Exception) {
             failed(url, current, hops, error.message ?: "Could not expand this link")
         }
     }
 
-    private fun resolveFacebook(url: String): LinkCleanResult {
+    private fun resolveFacebook(url: String, deadline: LinkDeadline): LinkCleanResult {
         var current = facebookMobileUrl(url)
         val hops = mutableListOf<String>()
         val visited = mutableSetOf<String>()
@@ -104,7 +108,7 @@ object NetworkRedirectResolver {
                 if (!visited.add(ShortLinkParsers.withoutFragment(current))) {
                     return failed(url, if (hops.isEmpty()) url else current, hops, "Redirect loop detected")
                 }
-                val response = http.get(current, FACEBOOK_USER_AGENT, REQUEST_TIMEOUT_MS, MAX_BODY_BYTES)
+                val response = get(current, FACEBOOK_USER_AGENT, deadline)
                 when {
                     response.code in 200..299 -> {
                         val target = response.refresh?.let(::facebookRefreshTarget)
@@ -130,9 +134,17 @@ object NetworkRedirectResolver {
                 }
             }
             failed(url, current, hops, "Network redirect limit reached")
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
         } catch (error: Exception) {
             failed(url, if (hops.isEmpty()) url else current, hops, error.message ?: "Could not expand this link")
         }
+    }
+
+    private fun get(url: String, userAgent: String, deadline: LinkDeadline): ShortLinkResponse {
+        val response = http.get(url, userAgent, minOf(REQUEST_TIMEOUT_MS, deadline.remainingMillis()), MAX_BODY_BYTES)
+        deadline.remainingMillis()
+        return response
     }
 
     /**

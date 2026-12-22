@@ -27,19 +27,14 @@ object ClipboardHistoryStore {
     fun entries(context: Context): List<ClipboardHistoryEntry> = runCatching {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!preferences.getBoolean(KEY_ENABLED, true)) return@runCatching emptyList()
-        if (preferences.getInt(KEY_SCHEMA_VERSION, 0) < SCHEMA_VERSION) {
-            preferences.edit()
-                .putInt(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
-                .remove(KEY_ENTRIES)
-                .apply()
-            return@runCatching emptyList()
-        }
         val raw = preferences
             .getString(KEY_ENTRIES, "[]")
             .orEmpty()
         val array = JSONArray(raw)
         buildList {
-            repeat(array.length()) { index -> add(fromJson(array.getJSONObject(index))) }
+            repeat(array.length()) { index ->
+                array.optJSONObject(index)?.let(::fromJson)?.takeIf { it.clipboardUri.isNotBlank() }?.let(::add)
+            }
         }
     }.getOrDefault(emptyList())
 
@@ -58,6 +53,18 @@ object ClipboardHistoryStore {
         if (!isEnabled(context)) return
         val updated = (listOf(entry) + entries(context).filterNot { it.clipboardUri == entry.clipboardUri })
             .take(MAX_ENTRIES)
+        writeEntries(context, updated)
+    }
+
+    fun replaceUri(context: Context, original: String, replacement: String) {
+        if (original == replacement || !isEnabled(context)) return
+        val current = entries(context)
+        if (current.none { it.clipboardUri == original }) return
+        writeEntries(context, current.map { if (it.clipboardUri == original) it.copy(clipboardUri = replacement) else it }
+            .distinctBy(ClipboardHistoryEntry::clipboardUri))
+    }
+
+    private fun writeEntries(context: Context, updated: List<ClipboardHistoryEntry>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_ENTRIES, JSONArray().apply {
