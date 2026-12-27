@@ -48,7 +48,7 @@ internal fun groupShapes(index: Int, count: Int) = ListItemDefaults.segmentedSha
 @Composable
 internal fun SectionHeader(title: String) {
     Text(title, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary)
+        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }
 
 /** A read-only row of a group. Tappable rows use SegmentedListItem with the same shapes. */
@@ -96,7 +96,7 @@ internal fun ShapeIcon(
     size: Dp = 40.dp
 ) = ShapeIcon(rememberVectorPainter(icon), polygon, container, content, size)
 
-/** The app's action button: Expressive medium size by default, with a shape that squeezes when pressed. */
+/** The app's action button: standard size with 14sp text, and a shape that squeezes when pressed. */
 @Composable
 internal fun ActionButton(
     label: String,
@@ -104,9 +104,9 @@ internal fun ActionButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     primary: Boolean = false,
-    enabled: Boolean = true,
-    height: Dp = ButtonDefaults.MediumContainerHeight
+    enabled: Boolean = true
 ) {
+    val height = 48.dp
     val shapes = ButtonDefaults.shapesFor(height)
     // Buttons here fill their row and centre their content, so the large default side padding only
     // makes labels wrap on narrow screens.

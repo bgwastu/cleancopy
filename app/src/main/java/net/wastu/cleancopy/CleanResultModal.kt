@@ -107,7 +107,7 @@ fun CleanResultModal(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(result.title, style = MaterialTheme.typography.headlineSmallEmphasized)
+                    Text(result.title, style = MaterialTheme.typography.titleLarge)
                     if (headerSubtitle.isNotBlank()) Text(headerSubtitle, style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -135,7 +135,7 @@ fun CleanResultModal(
                         }
                     }
                 }
-                FilledTonalIconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes(), enabled = !busy) {
+                IconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes(), enabled = !busy) {
                     Icon(Icons.Outlined.Close, "Close result")
                 }
             }

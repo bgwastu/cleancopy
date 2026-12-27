@@ -327,9 +327,9 @@ private fun ProcessingSheet(
                 else -> error
             }
             if (error != null) ShapeIcon(Icons.Outlined.PriorityHigh, MaterialShapes.SoftBurst,
-                MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, size = 72.dp)
+                MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, size = 48.dp)
             else if (progress == null) ContainedLoadingIndicator()
-            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center,
+            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (error == null) {
                 if (progress != null) MediaProgress(progress)

@@ -43,7 +43,7 @@ fun CleanLinkSheet(onDismiss: () -> Unit, onCleanUrl: (String) -> Unit) {
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Clean a link", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmallEmphasized)
+            Text("Clean a link", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(
                 value = input,
                 onValueChange = {

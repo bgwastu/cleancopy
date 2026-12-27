@@ -38,6 +38,8 @@ import java.io.File
 class TileSourceActivity : ComponentActivity() {
     private var pendingCameraUri: Uri? = null
     private var pendingCameraFile: File? = null
+    /** Set when the home screen's Camera shortcut wants the camera straight away, with no chooser. */
+    private val cameraOnly get() = intent.getBooleanExtra(EXTRA_CAMERA, false)
 
     private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
         val uri = pendingCameraUri
@@ -45,6 +47,7 @@ class TileSourceActivity : ComponentActivity() {
             openCleaner(listOf(uri), cameraCapture = true)
         } else {
             pendingCameraFile?.delete()
+            if (cameraOnly) finish()
         }
         pendingCameraUri = null
         pendingCameraFile = null
@@ -61,6 +64,10 @@ class TileSourceActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingCameraUri = savedInstanceState?.getString(STATE_CAMERA_URI)?.let(Uri::parse)
         pendingCameraFile = savedInstanceState?.getString(STATE_CAMERA_FILE)?.let(::File)
+        if (cameraOnly) {
+            if (savedInstanceState == null) openCamera()
+            return
+        }
 
         setContent {
             CleanCopyTheme {
@@ -96,6 +103,7 @@ class TileSourceActivity : ComponentActivity() {
                 pendingCameraFile = null
                 pendingCameraUri = null
                 Toast.makeText(this, "No camera app is available", Toast.LENGTH_SHORT).show()
+                if (cameraOnly) finish()
             }
     }
 
@@ -120,6 +128,7 @@ class TileSourceActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_CAMERA = "net.wastu.cleancopy.extra.OPEN_CAMERA"
         private const val STATE_CAMERA_URI = "camera_uri"
         private const val STATE_CAMERA_FILE = "camera_file"
     }
@@ -138,7 +147,7 @@ private fun TileSourceChooser(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             Text("Choose a source", Modifier.padding(start = 8.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.headlineSmallEmphasized)
+                style = MaterialTheme.typography.titleLarge)
             SourceOption(0, Icons.Outlined.PhotoCamera, "Camera", onCamera)
             SourceOption(1, Icons.Outlined.FolderOpen, "Photos & videos", onChoose)
             SourceOption(2, Icons.Outlined.ContentPaste, "Current clipboard", onCurrentClipboard)

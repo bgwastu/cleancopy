@@ -82,10 +82,10 @@ fun CleanMediaPreview(uri: Uri?, kind: MediaKind, name: String, modifier: Modifi
     }
 }
 
-internal fun decodeCleanPreview(context: Context, uri: Uri): Bitmap? = runCatching {
+internal fun decodeCleanPreview(context: Context, uri: Uri, maxSize: Int = 1200): Bitmap? = runCatching {
     if (Build.VERSION.SDK_INT >= 28) {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-            val scale = minOf(1f, 1200f / maxOf(info.size.width, info.size.height))
+            val scale = minOf(1f, maxSize.toFloat() / maxOf(info.size.width, info.size.height))
             decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
@@ -94,7 +94,7 @@ internal fun decodeCleanPreview(context: Context, uri: Uri): Bitmap? = runCatchi
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1200) options.inSampleSize *= 2
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > maxSize) options.inSampleSize *= 2
         val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
             ?: return@runCatching null
         val exif = context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }

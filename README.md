@@ -38,7 +38,7 @@ Download the latest APK from [GitHub Releases](https://github.com/bgwastu/cleanc
 
 ## Use it
 
-1. On the home screen, choose **Clean clipboard**, **Photos & videos**, or **Enter link**. You can also share an image or video from another app to **Clean Media**.
+1. On the home screen, choose **Clean clipboard**, **Photos & videos**, **Camera**, or **Link**. You can also share an image or video from another app to **Clean Media**.
 2. The optional Quick Settings tile opens **Camera**, **Photos & videos**, and **Current clipboard**.
 3. Review the result. Open **Details** to see what was removed.
 4. Choose **Copy**, **Save**, or **Share**. Videos offer **Share** and **Save**. Swipe through a batch and use **Retry failed** if some files couldn't be processed.

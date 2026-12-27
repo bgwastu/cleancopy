@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     onTabSelected = { selectedTab = it },
                     onCleanCurrentClipboard = ::openCleanCurrentClipboard,
                     onChooseMedia = ::openCleanMedia,
+                    onTakePhoto = ::openCamera,
                     onEnterLink = { showLinkInput = true },
                     onHistorySelected = { selectedHistoryId = it.id },
                     onHistoryBack = { selectedHistoryId = null },
@@ -158,6 +159,10 @@ class MainActivity : ComponentActivity() {
 
     private fun openCleanMedia() {
         startActivity(Intent(this, CleanMediaActivity::class.java))
+    }
+
+    private fun openCamera() {
+        startActivity(Intent(this, TileSourceActivity::class.java).putExtra(TileSourceActivity.EXTRA_CAMERA, true))
     }
 
     private fun openCleanCurrentClipboard() {
