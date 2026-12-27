@@ -80,12 +80,20 @@ open class CleanMediaActivity : ComponentActivity() {
                         contentAlignment = Alignment.Center) {
                         if (readsClipboard) ContainedLoadingIndicator()
                     }
+                } else if (model.editing != null) {
+                    model.editing?.let {
+                        ImageEditor(it, saving = model.saving, onDone = model::finishEdit, onCancel = model::cancelEdit)
+                    }
                 } else model.result?.let { data ->
                     CleanResultModal(
                         result = data,
                         onDismiss = ::close,
                         onCopyToClipboard = ::copyText,
-                        mediaItems = model.media.map { CleanResultMediaItem(it.uri, it.displayName, it.kind, it.details, it.compatible) },
+                        mediaItems = model.media.map {
+                            CleanResultMediaItem(it.uri, it.displayName, it.kind, it.details, it.compatible, it.editable)
+                        },
+                        initialPage = model.resultPage,
+                        onEdit = model::startEdit,
                         onCopyMedia = if (data.kind != MediaKind.LINK && ClipboardHelper.canCopyMedia) ::copyMedia else null,
                         onSaveMedia = if (data.kind != MediaKind.LINK) ::saveMedia else null,
                         saveAllAvailable = Build.VERSION.SDK_INT >= 29,

@@ -79,12 +79,23 @@ internal class MediaSession(private val context: Context, id: String) {
             index, context.mediaUri(file), file.name, record.getString("mime"), kind,
             readInspection(record.getJSONObject("before"), kind), readInspection(record.getJSONObject("after"), kind),
             record.getInt("removed"), record.getJSONArray("notes").let { notes -> List(notes.length(), notes::getString) },
-            record.optBoolean("compatible")
-        )
+            record.optBoolean("compatible"), record.optInt("revision")
+        ).let { it.copy(uri = resultUri(file, it.revision)) }
     }.getOrNull()
 
-    fun recordResult(index: Int, output: SanitizedMedia, before: MediaInspection, compatible: Boolean = false): PreparedMedia {
-        val uri = context.mediaUri(output.file)
+    /** The provider ignores the query. It only makes an edited file look new to previews and exports. */
+    private fun resultUri(file: File, revision: Int): Uri = context.mediaUri(file).let {
+        if (revision == 0) it else it.buildUpon().appendQueryParameter("rev", revision.toString()).build()
+    }
+
+    fun recordResult(
+        index: Int,
+        output: SanitizedMedia,
+        before: MediaInspection,
+        compatible: Boolean = false,
+        revision: Int = 0
+    ): PreparedMedia {
+        val uri = resultUri(output.file, revision)
         val after = ClipboardMetadataReader.inspect(context, uri)
         val record = JSONObject()
             .put("file", output.file.name)
@@ -95,10 +106,11 @@ internal class MediaSession(private val context: Context, id: String) {
             .put("removed", output.metadataSectionsRemoved)
             .put("notes", JSONArray(output.notes))
             .put("compatible", compatible)
+            .put("revision", revision)
         writeRecord(requireNotNull(output.file.parentFile), "result.json", record)
         inputFolder(index).deleteRecursively()
         return PreparedMedia(index, uri, output.file.name, output.mimeType, output.kind, before, after,
-            output.metadataSectionsRemoved, output.notes, compatible)
+            output.metadataSectionsRemoved, output.notes, compatible, revision)
     }
 
     private fun inputFolder(index: Int) = File(directory, "input_$index")

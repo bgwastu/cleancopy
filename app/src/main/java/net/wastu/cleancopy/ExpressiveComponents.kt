@@ -110,7 +110,7 @@ internal fun ActionButton(
     val shapes = ButtonDefaults.shapesFor(height)
     // Buttons here fill their row and centre their content, so the large default side padding only
     // makes labels wrap on narrow screens.
-    val padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     val sized = modifier.heightIn(min = height)
     val content: @Composable RowScope.() -> Unit = {
         if (icon != null) {

@@ -30,8 +30,12 @@ data class PreparedMedia(
     val after: MediaInspection,
     val removedSections: Int,
     val notes: List<String> = emptyList(),
-    val compatible: Boolean = false
+    val compatible: Boolean = false,
+    val revision: Int = 0
 ) {
+    /** GIFs would lose their animation. */
+    val editable: Boolean get() = kind == MediaKind.IMAGE && mimeType != "image/gif"
+
     val details: List<String> get() = mediaCleanupDetails(before, after, displayName, true) + notes +
         if (removedSections > 0) listOf("$removedSections metadata ${if (removedSections == 1) "section" else "sections"} removed") else emptyList()
 }
@@ -67,6 +71,11 @@ class CleaningViewModel(application: Application) : AndroidViewModel(application
     var converting by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
+    internal var editing by mutableStateOf<ImageEditSession?>(null)
+        private set
+    /** The page the result sheet reopens on after editing. */
+    var resultPage = 0
+        private set
     var linkResult: LinkBatchResult? = null
         private set
     private var job: Job? = null
@@ -376,6 +385,59 @@ class CleaningViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun cancelConversion() { conversion?.cancel() }
+
+    fun startEdit(page: Int) {
+        val item = media.getOrNull(page) ?: return
+        if (!item.editable || transferInProgress || processing) return
+        resultPage = page
+        viewModelScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                val animated = item.mimeType == "image/webp" && context.contentResolver.openInputStream(item.uri)
+                    ?.use { input -> ByteArray(64).also { input.read(it) }.toString(Charsets.ISO_8859_1).contains("ANIM") } == true
+                // Very large photos are edited at 4096 px on the long side to fit in memory.
+                if (animated) null else decodeCleanPreview(context, item.uri, maxSize = 4096)
+            }
+            if (bitmap == null) notice = "This image can’t be edited" else editing = ImageEditSession(item, bitmap)
+        }
+    }
+
+    fun cancelEdit() {
+        if (!saving) editing = null
+    }
+
+    fun finishEdit() {
+        val edit = editing ?: return
+        val batch = session ?: return
+        if (saving) return
+        if (!edit.changed) {
+            editing = null
+            return
+        }
+        saving = true
+        viewModelScope.launch {
+            val item = edit.item
+            try {
+                val edited = withContext(Dispatchers.IO) {
+                    val file = File(batch.directory, "item_${item.index}/${item.displayName}")
+                    edit.writeTo(file, item.mimeType)
+                    val output = SanitizedMedia(file, item.mimeType, MediaKind.IMAGE, item.removedSections,
+                        (item.notes + "Edited in CleanCopy").distinct())
+                    batch.recordResult(item.index, output, item.before, item.compatible, item.revision + 1)
+                }
+                media = media.map { if (it.index == item.index) edited else it }
+                updateMediaResult()
+                editing = null
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                notice = "Couldn’t save the edit"
+            } catch (_: OutOfMemoryError) {
+                notice = "Not enough memory to save the edit"
+            } finally {
+                saving = false
+            }
+        }
+    }
 
     fun requestDocumentSave(item: PreparedMedia) {
         documentIndex = item.index

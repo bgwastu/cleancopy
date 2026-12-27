@@ -239,10 +239,10 @@ private fun HistoryDetailPage(
             // Few apps accept a pasted video, so history only offers to share one.
             val canCopy = entry.kind == MediaKind.LINK || (entry.kind == MediaKind.IMAGE && ClipboardHelper.canCopyMedia)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canCopy) ActionButton("Copy", onCopy, Modifier.weight(1f), Icons.Outlined.ContentCopy,
-                    primary = true, enabled = !transferPending)
                 ActionButton("Share", onShare, Modifier.weight(1f), Icons.Outlined.Share,
-                    primary = !canCopy, enabled = !transferPending)
+                    primary = true, enabled = !transferPending)
+                if (canCopy) ActionButton("Copy", onCopy, Modifier.weight(1f), Icons.Outlined.ContentCopy,
+                    enabled = !transferPending)
             }
             if (transferPending) MediaProgress(null)
         }
