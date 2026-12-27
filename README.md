@@ -41,13 +41,13 @@ Download the latest APK from [GitHub Releases](https://github.com/bgwastu/cleanc
 1. On the home screen, choose **Clean clipboard**, **Photos & videos**, or **Enter link**. You can also share an image or video from another app to **Clean Media**.
 2. The optional Quick Settings tile opens **Camera**, **Photos & videos**, and **Current clipboard**.
 3. Review the result. Open **Details** to see what was removed.
-4. Choose **Copy**, **Save**, or **Share**. Swipe through a batch and use **Retry failed** if some files couldn't be processed.
+4. Choose **Copy**, **Save**, or **Share**. Videos offer **Share** and **Save**. Swipe through a batch and use **Retry failed** if some files couldn't be processed.
 
 **Save** writes to Downloads on Android 10 and later. On Android 8 and 9, choose a location in the system file picker. Copies exported for the clipboard or Sharesheet expire seven days after you last copied or shared them from CleanCopy.
 
 Enable link cleaning in Settings. Short links from Google Maps, share.google, Shopee, Tokopedia, TikTok, Instagram, X (t.co), and YouTube are expanded through a connection. Turn off **Expand short links** to keep them as-is.
 
-Use **Share** to send a video as a file. **Copy** works with receiving apps that support pasting video. Android 8 can't let another app paste a copied file, so CleanCopy shows **Copy** for media on Android 9 and later only. Use **Video options** → **Make H.264 copy** if a receiving app cannot play the original format.
+Use **Share** to send a video. Most apps, including Telegram, ignore a pasted video; for one that accepts it, choose **Video options** → **Copy video**. Android 8 can't let another app paste a copied file, so CleanCopy offers media copy on Android 9 and later only. Use **Video options** → **Make H.264 copy** if a receiving app cannot play the original format.
 
 ### Android profiles
 

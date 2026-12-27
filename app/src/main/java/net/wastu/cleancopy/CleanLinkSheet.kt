@@ -17,7 +17,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.net.URI
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CleanLinkSheet(onDismiss: () -> Unit, onCleanUrl: (String) -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -35,14 +35,15 @@ fun CleanLinkSheet(onDismiss: () -> Unit, onCleanUrl: (String) -> Unit) {
             onCleanUrl(input.trim())
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Clean a link", style = MaterialTheme.typography.titleLarge)
+            Text("Clean a link", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmallEmphasized)
             OutlinedTextField(
                 value = input,
                 onValueChange = {
@@ -54,13 +55,14 @@ fun CleanLinkSheet(onDismiss: () -> Unit, onCleanUrl: (String) -> Unit) {
                     { Text("Enter an HTTP or HTTPS link") }
                 } else null,
                 isError = showError,
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() })
             )
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = ::submit, enabled = input.isNotBlank()) { Text("Clean link") }
+            ActionButton("Clean link", ::submit, Modifier.fillMaxWidth(), primary = true, enabled = input.isNotBlank())
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                Text("Cancel")
             }
         }
     }

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PriorityHigh
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -36,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 open class CleanMediaActivity : ComponentActivity() {
     private val model by lazy { ViewModelProvider(this)[CleaningViewModel::class.java] }
     private var clipboardRead: Job? = null
@@ -56,6 +63,7 @@ open class CleanMediaActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         model.restore(savedInstanceState?.getBundle(STATE_CLEANING))
         setContent {
             CleanCopyTheme {
@@ -70,7 +78,7 @@ open class CleanMediaActivity : ComponentActivity() {
                 if (!model.started) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center) {
-                        if (readsClipboard) CircularProgressIndicator(Modifier.size(28.dp))
+                        if (readsClipboard) ContainedLoadingIndicator()
                     }
                 } else model.result?.let { data ->
                     CleanResultModal(
@@ -182,8 +190,9 @@ open class CleanMediaActivity : ComponentActivity() {
                 val mimeHint = clip?.mediaMimeHint()
                 if (retry) model.retry(uris, inputText = null, mimeHint = mimeHint) else model.start(uris, mimeHint = mimeHint)
             }
-            text.isNotBlank() -> if (retry) model.retry(emptyList(), text, mimeHint = null) else model.start(inputText = text)
-            else -> model.showInputError("No readable clipboard item")
+            LinkSanitizer.containsLink(text) ->
+                if (retry) model.retry(emptyList(), text, mimeHint = null) else model.start(inputText = text)
+            else -> model.showInputError("No link, photo or video on the clipboard")
         }
     }
 
@@ -293,7 +302,7 @@ private fun ClipData.mediaMimeHint(): String? = (0 until description.mimeTypeCou
     .mapNotNull { ClipboardHelper.specificMediaMimeType(description.getMimeType(it)) }
     .distinct().singleOrNull()
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProcessingSheet(
     status: String,
@@ -304,25 +313,41 @@ private fun ProcessingSheet(
     onRetry: (() -> Unit)?,
     onChooseFiles: (() -> Unit)?
 ) {
-    val actionPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-    ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(error ?: status, style = MaterialTheme.typography.titleLarge,
+            // What happened, then why, then what to do next.
+            val title = when {
+                error == null -> status
+                issues.isEmpty() -> "Nothing was cleaned"
+                else -> error
+            }
+            if (error != null) ShapeIcon(Icons.Outlined.PriorityHigh, MaterialShapes.SoftBurst,
+                MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, size = 72.dp)
+            else if (progress == null) ContainedLoadingIndicator()
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (error == null) MediaProgress(progress)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                if (error != null && onChooseFiles != null) {
-                    OutlinedButton(onClick = onChooseFiles, contentPadding = actionPadding) { Text("Choose files") }
-                }
-                TextButton(onClick = onCancel, contentPadding = actionPadding) { Text("Cancel") }
-                if (error != null && onRetry != null) {
-                    Button(onClick = onRetry, contentPadding = actionPadding) { Text("Try again") }
+            if (error == null) {
+                if (progress != null) MediaProgress(progress)
+            } else if (issues.isNotEmpty()) {
+                MediaIssueList(issues)
+            } else {
+                Text(error, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null && onRetry != null) ActionButton("Try again", onRetry, Modifier.fillMaxWidth(),
+                    Icons.Outlined.Refresh, primary = true)
+                if (error != null && onChooseFiles != null) ActionButton("Choose files", onChooseFiles,
+                    Modifier.fillMaxWidth(), Icons.Outlined.FolderOpen)
+                TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Cancel")
                 }
             }
-            if (error != null && issues.isNotEmpty()) MediaIssueList(issues)
         }
     }
 }

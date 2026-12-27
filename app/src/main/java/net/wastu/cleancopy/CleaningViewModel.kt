@@ -145,7 +145,7 @@ class CleaningViewModel(application: Application) : AndroidViewModel(application
     private suspend fun cleanText(input: String) {
         status = "Cleaning links…"
         val (cleaningEnabled, batch) = runInterruptible(Dispatchers.IO) {
-            require(LinkSanitizer.containsLink(input)) { "Enter an HTTP or HTTPS link to clean" }
+            require(LinkSanitizer.containsLink(input)) { "No link found in this text" }
             val cleaningEnabled = LinkCleanupStore.isEnabled(context)
             if (cleaningEnabled) (context as? CleanCopyApplication)?.refreshLinkRules()
             val expandEnabled = cleaningEnabled && ShortLinkExpansionStore.isEnabled(context)
@@ -280,7 +280,8 @@ class CleaningViewModel(application: Application) : AndroidViewModel(application
         val warnings = media.flatMap { item -> listOfNotNull(item.before.warning, item.after.warning,
             "Some metadata remains in ${item.displayName}".takeIf { item.after.fields.isNotEmpty() }) }.distinct()
         result = CleanResultData(
-            title = if (warnings.isEmpty()) "Clean copies ready" else "Copies ready with warnings",
+            title = (if (media.size == 1) "Clean copy ready" else "Clean copies ready") +
+                if (warnings.isEmpty()) "" else " with warnings",
             subtitle = if (media.size == 1) first.displayName else "${media.size} files ready",
             kind = first.kind, primaryUri = first.uri, sourceName = first.displayName,
             removedCount = media.sumOf { (it.before.fields.size - it.after.fields.size).coerceAtLeast(0) },

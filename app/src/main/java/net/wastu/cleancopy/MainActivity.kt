@@ -9,6 +9,7 @@ import android.app.StatusBarManager
 import android.graphics.drawable.Icon
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         quickSettingsPromptDismissed = QuickSettingsPromptStore.isDismissed(this)
         setContent {
              var selectedTab by rememberSaveable {

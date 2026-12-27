@@ -1,8 +1,13 @@
 package net.wastu.cleancopy
 
+import android.content.ClipDescription
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -44,6 +49,35 @@ class MediaFileProvider : FileProvider() {
         }
         return super.openFile(uri, mode) ?: throw FileNotFoundException("File unavailable")
     }
+
+    /** FileProvider only answers name and size. Some receiving apps also ask the item for its type. */
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?
+    ): Cursor {
+        val files = super.query(uri, projection, selection, selectionArgs, sortOrder)
+        val type = MediaStore.MediaColumns.MIME_TYPE
+        if (projection != null && type !in projection) return files
+        val wanted = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE, type)
+        return files.use { file ->
+            val columns = wanted.filter { it == type || file.getColumnIndex(it) >= 0 }
+            MatrixCursor(columns.toTypedArray(), 1).apply {
+                if (file.moveToFirst()) addRow(columns.map { column ->
+                    when (column) {
+                        type -> getType(uri)
+                        OpenableColumns.SIZE -> file.getLong(file.getColumnIndexOrThrow(column))
+                        else -> file.getString(file.getColumnIndexOrThrow(column))
+                    }
+                })
+            }
+        }
+    }
+
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
+        getType(uri)?.takeIf { ClipDescription.compareMimeTypes(it, mimeTypeFilter) }?.let { arrayOf(it) }
 }
 
 internal object MediaExports {

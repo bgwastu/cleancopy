@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package net.wastu.cleancopy
 
 import android.net.Uri
@@ -17,8 +19,8 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Movie
@@ -34,13 +36,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -68,7 +69,6 @@ data class CleanResultMediaItem(
     val compatible: Boolean = false
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CleanResultModal(
     result: CleanResultData,
@@ -97,53 +97,64 @@ fun CleanResultModal(
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
         confirmValueChange = { !busy || it != SheetValue.Hidden })
     val maxHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.9f).toDp() }
-    val previewHeight = (maxHeight * 0.36f).coerceIn(104.dp, 232.dp)
+    val previewHeight = (maxHeight * 0.36f).coerceIn(104.dp, 240.dp)
     val headerSubtitle = if (result.kind != MediaKind.LINK && mediaItems.size == 1)
         mediaItems.first().sourceName else result.subtitle
-    val actionShape = MaterialTheme.shapes.large
-    val actionModifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(result.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    if (headerSubtitle.isNotBlank()) Text(headerSubtitle, style = MaterialTheme.typography.bodySmall,
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(result.title, style = MaterialTheme.typography.headlineSmallEmphasized)
+                    if (headerSubtitle.isNotBlank()) Text(headerSubtitle, style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (item?.kind == MediaKind.VIDEO && !item.compatible && onConvert != null) {
+                val copyFromMenu = onCopyMedia?.takeIf { item?.kind == MediaKind.VIDEO }
+                val convertFromMenu = onConvert?.takeIf { item?.kind == MediaKind.VIDEO && !item.compatible }
+                if (copyFromMenu != null || convertFromMenu != null) {
                     var menuOpen by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { menuOpen = true }, enabled = !busy && !retrying) {
+                        IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes(),
+                            enabled = !busy && !retrying) {
                             Icon(Icons.Outlined.MoreVert, "Video options")
                         }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Make H.264 copy") }, onClick = {
-                                menuOpen = false
-                                onConvert(current)
-                            })
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                            shape = MaterialTheme.shapes.large) {
+                            if (copyFromMenu != null) DropdownMenuItem(text = { Text("Copy video") },
+                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = {
+                                    menuOpen = false
+                                    copyFromMenu(current, false)
+                                })
+                            if (convertFromMenu != null) DropdownMenuItem(text = { Text("Make H.264 copy") },
+                                leadingIcon = { Icon(Icons.Outlined.Movie, null) }, onClick = {
+                                    menuOpen = false
+                                    convertFromMenu(current)
+                                })
                         }
                     }
                 }
-                IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Outlined.Close, "Close result") }
+                FilledTonalIconButton(onClick = onDismiss, shapes = IconButtonDefaults.shapes(), enabled = !busy) {
+                    Icon(Icons.Outlined.Close, "Close result")
+                }
             }
             if (result.warning != null) {
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(result.warning, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall)
+                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.large) {
+                    Text(result.warning, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (result.kind == MediaKind.LINK) {
-                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
+                Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceBright,
+                    shape = MaterialTheme.shapes.large) {
                     SelectionContainer {
-                        Text(result.cleanedText.orEmpty(), Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(result.cleanedText.orEmpty(), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                Button(onClick = onCopyToClipboard, modifier = actionModifier, shape = actionShape, enabled = !busy) {
-                    ActionLabel(Icons.Outlined.ContentCopy, "Copy")
-                }
+                ActionButton("Copy", onCopyToClipboard, Modifier.fillMaxWidth(), Icons.Outlined.ContentCopy,
+                    primary = true, enabled = !busy)
                 if (onShare != null || onOpenInBrowser != null) ResultActions {
                     if (onShare != null) ResultAction(Icons.Outlined.Share, "Share", onShare, enabled = !busy)
                     if (onOpenInBrowser != null) ResultAction(Icons.AutoMirrored.Outlined.OpenInNew,
@@ -152,49 +163,45 @@ fun CleanResultModal(
                 }
                 val original = result.originalText?.takeUnless { it == result.cleanedText }
                 if (original != null || result.removedDetails.isNotEmpty()) ResultDetails {
-                    if (result.removedDetails.isNotEmpty()) CleanupRows(result.removedDetails)
-                    if (original != null) {
-                        Text("Original", style = MaterialTheme.typography.labelLarge)
-                        SelectionContainer { Text(original, style = MaterialTheme.typography.bodyMedium) }
+                    val count = result.removedDetails.size + if (original != null) 1 else 0
+                    result.removedDetails.forEachIndexed { index, detail -> CleanupRow(index, count, detail) }
+                    if (original != null) SelectionContainer {
+                        GroupRow(count - 1, count, headline = original, overline = "Original")
                     }
                 }
             } else {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceBright,
                     modifier = Modifier.fillMaxWidth().height(previewHeight)) {
                     if (mediaItems.size > 1) {
                         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
-                            val item = mediaItems[index]
-                            CleanMediaPreview(item.uri, item.kind, item.sourceName, Modifier.fillMaxSize(), active = index == current)
+                            val page = mediaItems[index]
+                            CleanMediaPreview(page.uri, page.kind, page.sourceName, Modifier.fillMaxSize(), active = index == current)
                         }
                     } else {
                         CleanMediaPreview(mediaItems.firstOrNull()?.uri ?: result.primaryUri, result.kind, result.sourceName,
                             Modifier.fillMaxSize())
                     }
                 }
-                if (mediaItems.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(item?.sourceName.orEmpty(), style = MaterialTheme.typography.bodySmall,
+                if (mediaItems.size > 1) Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(item?.sourceName.orEmpty(), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${current + 1} of ${mediaItems.size}", style = MaterialTheme.typography.labelSmall,
+                    Text("${current + 1} of ${mediaItems.size}", style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val primaryShare = onShareMedia?.takeIf { (item?.kind ?: result.kind) == MediaKind.VIDEO || onCopyMedia == null }
-                if (primaryShare != null) {
-                    Button(onClick = { primaryShare(current, false) },
-                        modifier = actionModifier, shape = actionShape, enabled = !busy) {
-                        ActionLabel(Icons.Outlined.Share, "Share")
-                    }
-                } else if (onCopyMedia != null) {
-                    Button(onClick = { onCopyMedia(current, false) },
-                        modifier = actionModifier, shape = actionShape, enabled = !busy) {
-                        ActionLabel(Icons.Outlined.ContentCopy, "Copy")
-                    }
+                // Few apps accept a pasted video, so Share leads for video and Copy moves to the menu.
+                val copy = onCopyMedia?.takeUnless { (item?.kind ?: result.kind) == MediaKind.VIDEO }
+                val shareInRow = copy == null && mediaItems.size <= 1
+                if (copy != null) {
+                    ActionButton("Copy", { copy(current, false) }, Modifier.fillMaxWidth(), Icons.Outlined.ContentCopy,
+                        primary = true, enabled = !busy)
+                } else if (!shareInRow && onShareMedia != null) {
+                    ActionButton("Share", { onShareMedia(current, false) }, Modifier.fillMaxWidth(), Icons.Outlined.Share,
+                        primary = true, enabled = !busy)
                 }
                 ResultActions {
-                    if (primaryShare != null && onCopyMedia != null) {
-                        ResultAction(Icons.Outlined.ContentCopy, "Copy", { onCopyMedia(current, false) }, enabled = !busy)
-                    }
-                    if (primaryShare == null && onShareMedia != null) {
-                        ResultAction(Icons.Outlined.Share, "Share", { onShareMedia(current, false) }, enabled = !busy)
+                    if (onShareMedia != null && (copy != null || shareInRow)) {
+                        ResultAction(Icons.Outlined.Share, "Share", { onShareMedia(current, false) }, enabled = !busy,
+                            primary = copy == null)
                     }
                     val saveAll = saveAllAvailable && mediaItems.size > 1
                     if (onSaveMedia != null) {
@@ -211,19 +218,24 @@ fun CleanResultModal(
                     }
                 }
                 if (converting || retrying) {
-                    Text(if (converting) "Making H.264 copy…" else "Retrying files…", style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(if (converting) "Making H.264 copy…" else "Retrying files…", style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
                     MediaProgress(progress)
-                    if (converting && onCancelConversion != null) TextButton(onClick = onCancelConversion) { Text("Cancel conversion") }
+                    if (converting && onCancelConversion != null) {
+                        TextButton(onClick = onCancelConversion, shapes = ButtonDefaults.shapes()) { Text("Cancel conversion") }
+                    }
                 } else if (busy) {
                     MediaProgress(null)
                 }
                 if (issues.isNotEmpty()) {
                     ResultDetails(if (issues.size == 1) "1 file failed" else "${issues.size} files failed") { MediaIssueList(issues) }
-                    if (onRetry != null && !retrying) TextButton(onClick = onRetry, enabled = !busy) { Text("Retry failed files") }
+                    if (onRetry != null && !retrying) {
+                        TextButton(onClick = onRetry, shapes = ButtonDefaults.shapes(), enabled = !busy) { Text("Retry failed files") }
+                    }
                 }
                 if (item != null) ResultDetails {
-                    CleanupRows(item.cleanedDetails.ifEmpty { listOf("No known metadata found") })
+                    val details = item.cleanedDetails.ifEmpty { listOf("No known metadata found") }
+                    details.forEachIndexed { index, detail -> CleanupRow(index, details.size, detail) }
                 }
             }
         }
@@ -232,79 +244,58 @@ fun CleanResultModal(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ResultActions(content: @Composable FlowRowScope.() -> Unit) {
+private fun ResultActions(content: @Composable FlowRowScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxWidth >= (224 * LocalDensity.current.fontScale).dp) 2 else 1
         FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns,
-            horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content)
     }
 }
 
 @Composable
-internal fun RowScope.ResultAction(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.large, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-        ActionLabel(icon, label)
-    }
-}
-
-@Composable
-private fun ActionLabel(icon: ImageVector, label: String) {
-    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-    Spacer(Modifier.width(6.dp))
-    Text(label)
+private fun RowScope.ResultAction(icon: ImageVector, label: String, onClick: () -> Unit, enabled: Boolean,
+    primary: Boolean = false) {
+    ActionButton(label, onClick, Modifier.weight(1f), icon, primary = primary, enabled = enabled)
 }
 
 @Composable
 private fun ResultDetails(label: String = "Details", content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
         TextButton(
             onClick = { expanded = !expanded },
-            modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
-            contentPadding = PaddingValues(horizontal = 4.dp)
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
         ) {
             Text(label)
             Spacer(Modifier.width(4.dp))
             Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null)
         }
-        if (expanded) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-        }
+        if (expanded) content()
     }
 }
 
 @Composable
 internal fun MediaProgress(progress: Float?) {
-    if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+    if (progress == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+    else LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
 internal fun MediaIssueList(issues: List<MediaIssue>) {
-    for (issue in issues) {
-        ListItem(
-            headlineContent = { Text(issue.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(issue.message) },
-            leadingContent = { Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error) },
-            colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent)
-        )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        issues.forEachIndexed { index, issue ->
+            GroupRow(index, issues.size, headline = issue.name, supporting = issue.message,
+                leading = { Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.error) })
+        }
     }
 }
 
 @Composable
-private fun CleanupRows(details: List<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        details.forEach { detail ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(cleanupIcon(detail), contentDescription = null, modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f))
-            }
-        }
-    }
+private fun CleanupRow(index: Int, count: Int, detail: String) {
+    GroupRow(index, count, headline = detail,
+        leading = { Icon(cleanupIcon(detail), contentDescription = null, tint = MaterialTheme.colorScheme.primary) })
 }
 
 private fun cleanupIcon(detail: String): ImageVector {

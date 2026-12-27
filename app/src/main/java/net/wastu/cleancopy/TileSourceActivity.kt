@@ -6,32 +6,30 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
@@ -60,6 +58,7 @@ class TileSourceActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         pendingCameraUri = savedInstanceState?.getString(STATE_CAMERA_URI)?.let(Uri::parse)
         pendingCameraFile = savedInstanceState?.getString(STATE_CAMERA_FILE)?.let(::File)
 
@@ -126,7 +125,7 @@ class TileSourceActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TileSourceChooser(
     onDismiss: () -> Unit,
@@ -134,25 +133,24 @@ private fun TileSourceChooser(
     onChoose: () -> Unit,
     onCurrentClipboard: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Choose a source", Modifier.padding(bottom = 2.dp), style = MaterialTheme.typography.titleLarge)
-            SourceOption(icon = { Icon(Icons.Outlined.PhotoCamera, null) }, title = "Camera", onClick = onCamera)
-            SourceOption(icon = { Icon(Icons.Outlined.FolderOpen, null) }, title = "Photos & videos", onClick = onChoose)
-            SourceOption(icon = { Icon(Icons.Outlined.ContentPaste, null) }, title = "Current clipboard", onClick = onCurrentClipboard)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            Text("Choose a source", Modifier.padding(start = 8.dp, bottom = 8.dp),
+                style = MaterialTheme.typography.headlineSmallEmphasized)
+            SourceOption(0, Icons.Outlined.PhotoCamera, "Camera", onCamera)
+            SourceOption(1, Icons.Outlined.FolderOpen, "Photos & videos", onChoose)
+            SourceOption(2, Icons.Outlined.ContentPaste, "Current clipboard", onCurrentClipboard)
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SourceOption(icon: @Composable () -> Unit, title: String, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            icon()
-            Spacer(Modifier.width(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium)
-        }
+private fun SourceOption(index: Int, icon: ImageVector, title: String, onClick: () -> Unit) {
+    SegmentedListItem(onClick = onClick, shapes = groupShapes(index, 3), colors = groupColors(),
+        leadingContent = { ShapeIcon(icon) }) {
+        Text(title)
     }
 }
