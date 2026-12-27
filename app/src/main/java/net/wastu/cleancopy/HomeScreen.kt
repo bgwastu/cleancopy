@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package net.wastu.cleancopy
 
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -83,10 +82,10 @@ internal fun HomePage(
 
         item { SectionHeader("Options") }
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OptionToggle("Sanitize filename", rewriteFilename, onRewriteFilenameChanged)
-                OptionToggle("Compress videos", compressVideo, onCompressVideoChanged)
-                if (linkCleaningEnabled) OptionToggle("Expand short links", expandShortLinks, onExpandShortLinksChanged)
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                val count = if (linkCleaningEnabled) 3 else 2
+                OutputOptions(count, rewriteFilename, compressVideo, onRewriteFilenameChanged, onCompressVideoChanged)
+                if (linkCleaningEnabled) ShortLinkOption(2, count, expandShortLinks, onExpandShortLinksChanged)
             }
         }
 
@@ -185,20 +184,6 @@ private fun SourceTile(icon: ImageVector, label: String, onClick: () -> Unit, mo
             Icon(icon, contentDescription = null)
             Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
-    }
-}
-
-@Composable
-private fun OptionToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    ToggleButton(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        icon = if (checked) {
-            { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-        } else null,
-        colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceBright)
-    ) {
-        Text(label)
     }
 }
 

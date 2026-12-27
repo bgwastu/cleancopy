@@ -286,10 +286,7 @@ private fun SettingsPage(
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
     ) {
         SectionHeader("Output")
-        SettingSwitch(0, 2, Icons.Outlined.DriveFileRenameOutline, "Sanitize filename", "Use numbered filenames",
-            rewriteFilename, onRewriteFilenameChanged)
-        SettingSwitch(1, 2, Icons.Outlined.Movie, "Compress videos", "H.264/AAC up to 720p",
-            compressVideo, onCompressVideoChanged)
+        OutputOptions(2, rewriteFilename, compressVideo, onRewriteFilenameChanged, onCompressVideoChanged)
 
         SectionHeader("History")
         SettingSwitch(0, 1, Icons.Outlined.History, "Save cleaning history",
@@ -300,13 +297,33 @@ private fun SettingsPage(
         SettingSwitch(0, linkRows, Icons.Outlined.Link, "Clean links", "Remove tracking parameters",
             linkCleaningEnabled, onLinkCleaningEnabledChanged)
         if (linkCleaningEnabled) {
-            SettingSwitch(1, linkRows, Icons.AutoMirrored.Outlined.OpenInNew, "Expand short links",
-                "Uses a network connection", expandShortLinks, onExpandShortLinksChanged)
+            ShortLinkOption(1, linkRows, expandShortLinks, onExpandShortLinksChanged)
         }
 
         Text("CleanCopy ${BuildConfig.VERSION_NAME}", Modifier.padding(start = 16.dp, top = 16.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** The two media options, as the first rows of a group of [count]. */
+@Composable
+internal fun OutputOptions(
+    count: Int,
+    rewriteFilename: Boolean,
+    compressVideo: Boolean,
+    onRewriteFilenameChanged: (Boolean) -> Unit,
+    onCompressVideoChanged: (Boolean) -> Unit
+) {
+    SettingSwitch(0, count, Icons.Outlined.DriveFileRenameOutline, "Rename files", "Numbers replace the original names",
+        rewriteFilename, onRewriteFilenameChanged)
+    SettingSwitch(1, count, Icons.Outlined.Movie, "Compress videos", "Smaller files, up to 720p",
+        compressVideo, onCompressVideoChanged)
+}
+
+@Composable
+internal fun ShortLinkOption(index: Int, count: Int, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    SettingSwitch(index, count, Icons.AutoMirrored.Outlined.OpenInNew, "Expand short links",
+        "Finds the full address online", checked, onCheckedChange)
 }
 
 @Composable
